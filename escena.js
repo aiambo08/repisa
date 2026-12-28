@@ -137,17 +137,17 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   // ---------- libros ----------
   const tx = { tela: new THREE.CanvasTexture(tela()), canto: new THREE.CanvasTexture(canto()), aniso };
   tx.tela.wrapS = tx.tela.wrapT = tx.canto.wrapS = tx.canto.wrapT = THREE.RepeatWrapping; tx.tela.repeat.set(5, 7); tx.canto.colorSpace = THREE.SRGBColorSpace;
-  tx.portada = portadaDe; const LS = [], porId = {}; let px = 640;
+  tx.portada = portadaDe; const LS = [], porId = {}; const PX = 256; // en la estantería se ve el lomo: la portada grande se dibuja al abrir
   const aspecto = d => JSON.stringify([d.titulo, d.autor, d.pags, d.color, d.tinta, d.letra, d.motivo, d.portadaId, d.encuadre, d.estado, !!d.leyendo]);
   function nuevo(d) {
-    const b = new Libro(d, tx, px); Object.assign(b, { p: 0, dir: 0, flota: 0, asoma: 0, yesoT: 0, de: null, a: null, vuelo: 1, retraso: 0, entra: 1, hojasP: null });
-    b.golpe.visible = true; b.golpe.material.colorWrite = false; b.golpe.material.depthWrite = false;
+    const b = new Libro(d, tx, PX); Object.assign(b, { p: 0, dir: 0, flota: 0, asoma: 0, yesoT: 0, de: null, a: null, vuelo: 1, retraso: 0, entra: 1, hojasP: null });
+    // b.golpe no se dibuja: solo recibe el ratón
     b.actual = () => { const t = b.vuelo >= 1 || !b.de ? 1 : io(b.vuelo), d = b.de || b.a; return { x: d.x + (b.a.x - d.x) * t, y: d.y + (b.a.y - d.y) * t, z: d.z + (b.a.z - d.z) * t, rz: d.rz + (b.a.rz - d.rz) * t }; };
     sala.add(b.g); LS.push(b); porId[d.id] = b; return b;
   }
   const quita = b => { b.tirar(); LS.splice(LS.indexOf(b), 1); delete porId[b.d.id]; if (sobre === b) sobre = null; if (foco === b) foco = null; };
   function sincroniza(libros) { // después hay que llamar a ordenar
-    px = libros.length > 40 ? 256 : 640; const ids = new Set(libros.map(d => d.id));
+    remueve(); const ids = new Set(libros.map(d => d.id));
     for (const b of [...LS]) if (!ids.has(b.d.id)) { if (activo === b) api.cerrar(); quita(b); }
     for (const d of libros) { const b = porId[d.id];
       if (!b) { nuevo(d).entra = calma || !arrancada ? 1 : -0.1; continue; }
@@ -172,6 +172,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     while (filas.length < 2) filas.push([]); return filas;
   }
   function colocar(grupos, alInstante) {
+    remueve();
     const filas = repartir(grupos); construir(filas.length);
     rotulos.forEach(r => r.t = 0); let ns = 0; const huecos = [];
     filas.forEach((gs, f) => {
@@ -198,6 +199,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   const mkRT = (w, h, s) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: s });
   let rt = null, b1 = null, b2 = null;
   function medir() {
+    remueve();
     W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; real = devicePixelRatio || 1; dpr = Math.max(Math.min(real, 1.25), Math.min(real, 2) * calidad); // nunca por debajo de la nitidez de la pantalla normal
     R.setPixelRatio(dpr); R.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
     const ap = W / H, ancho = ap > 1.3; let bw = 12.6, bh = 14;
@@ -265,7 +267,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   // ---------- bucle ----------
   let arrancada = false, t0 = null, T = 0, luz = 'manana', borde = 0, avisado = false, gob = 0;
   const luzA = {}; for (const k of ['sol', 'cielo', 'suelo', 'velo', 'tinta']) luzA[k] = C(LUCES.manana[k]); luzA.pos = new THREE.Vector3(...LUCES.manana.pos);
-  let entrada = calma ? 1 : 0;
+  let entrada = calma ? 1 : 0, yaEntro; const entrado = new Promise(r => { yaEntro = r; });
   function pasoLuz(dt, ya) { const L = LUCES[luz], k = ya ? 1 : 1 - Math.exp(-3.2 * dt), c = C('#fff');
     for (const q of ['sol', 'cielo', 'suelo', 'velo', 'tinta']) luzA[q].lerp(c.set(L[q]), k); luzA.pos.lerp(new THREE.Vector3(...L.pos), k); for (const q of ['solI', 'amb', 'lampara', 'brillo']) lum[q] += (L[q] - lum[q]) * k;
     sol.color.copy(luzA.sol); sol.intensity = lum.solI; cielo.color.copy(luzA.cielo); cielo.groundColor.copy(luzA.suelo); cielo.intensity = lum.amb;
@@ -275,10 +277,12 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
 
   // Si va lento, prueba un ahorro cada vez y lo deshace si no ha servido (la lentitud puede no venir de la gráfica).
   const AHORROS = [() => { calidad = 0.75; return () => { calidad = 1; }; }, () => { sombraCada = 2; return () => { sombraCada = 1; }; }, () => { const c = calidad; calidad = 0.6; return () => { calidad = c; }; }];
+  const LLAVE = 'repisa.calidad'; let recordada = null; try { recordada = JSON.parse(localStorage[LLAVE] || 'null'); } catch { } // lo que ya se aprendió en este equipo vale para la próxima visita, durante una semana
+  const recuerda = () => { try { localStorage[LLAVE] = JSON.stringify({ calidad, sombraCada, paso, dia: Date.now() }); } catch { } };
   let paso = 0, deshacer = null, previo = 0, suma = 0, n = 0;
   function vigila(d) {
-    if (window.__sinAjuste || T < 3 || d > 0.25) { suma = n = 0; return; } suma += d; if (++n < 20 || suma < 1.5) return; const media = suma / n; suma = n = 0;
-    if (deshacer) { if (media > previo * 0.88) { deshacer(); medir(); } deshacer = null; }
+    if (window.__sinAjuste || entrada < 1 || T < 3 || d > 0.25) { suma = n = 0; return; } suma += d; if (++n < 20 || suma < 1.5) return; const media = suma / n; suma = n = 0;
+    if (deshacer) { if (media > previo * 0.88) { deshacer(); medir(); } deshacer = null; recuerda(); }
     else if (media > 0.0285 && paso < AHORROS.length) { previo = media; const antes = dpr, c = sombraCada; deshacer = AHORROS[paso++](); medir(); if (dpr === antes && c === sombraCada) { deshacer(); deshacer = null; } }
   }
   function cuadroA(ms) {
@@ -315,12 +319,21 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     if (avisado !== (f?.d.id || false)) { avisado = f?.d.id || false; onFlotar(f ? f.d : null); }
     if (f) { P1.set(0, f.h / 2 + 0.18, 0).applyMatrix4(f.g.matrixWorld).project(cam); api.etiqueta = { x: (P1.x + 1) / 2 * W, y: (1 - P1.y) / 2 * H }; }
     P1.set(frase.position.x - 2.56 * frase.scale.x, frase.position.y + (3 - fraseAlto) * frase.scale.x - 0.12, 0).project(cam); api.pieFrase = { x: (P1.x + 1) / 2 * W, y: (1 - P1.y) / 2 * H, o: fmat.opacity * (1 - borde) };
-    dibujar(blur);
+    dibujar(blur); if (yaEntro && arrancada && entrada >= 1 && LS.every(b => b.entra >= 1)) { yaEntro(); yaEntro = null; }
   }
+  canvas.addEventListener('webglcontextrestored', () => remueve());
+  let quieta = 0, huella = 0; const remueve = () => { quieta = 0; huella = NaN; };
+  function seMueve() { let h = sol.position.x * 3 + sol.position.y * 5 + sol.position.z * 7 + des * 11 + sol.angle * 13, i = 1; if (LS.some(b => b.p > 0 && b.p < 1 || b.hojasP)) { huella = NaN; return true; }
+    const s = v => { h += v * (1 + (i = i * 1.37 % 7.1)); };
+    for (const b of LS) { const p = b.g.position, q = b.g.quaternion; s(p.x); s(p.y); s(p.z); s(q.x); s(q.y); s(q.z); s(b.g.visible ? 1 : 0); s(b.alfa); s(b.cintas.length); }
+    for (const x of seps) { s(x.x); s(x.k); s(x.f); } for (const a of adornos) { s(a.position.x); s(a.position.y); s(a.scale.x); }
+    const m = !(Math.abs(h - huella) < 0.004); if (m) huella = h; return m; }
   const ver = (b, si) => { for (const m of b.mats) { m.colorWrite = si; m.depthWrite = si; } };
   function dibujar(blur) {
     const h = LS.filter(b => b.p > 0);
-    R.shadowMap.autoUpdate = nSombra++ % sombraCada === 0;
+    // Las sombras solo se recalculan cuando algo se mueve; durante la entrada, un fotograma sí y otro no
+    if (seMueve()) quieta = 0; else quieta++;
+    R.shadowMap.autoUpdate = quieta < 3 && nSombra++ % (entrada < 1 ? 2 : sombraCada) === 0 || quieta === 3;
     if (!h.length) { R.setRenderTarget(null); R.clear(); R.render(escena, cam); return; }
     // 1: el fondo sin los libros abiertos (pero con su sombra); 2: los libros encima, nítidos
     h.forEach(b => ver(b, false)); R.setRenderTarget(rt); R.clear(); R.render(escena, cam); h.forEach(b => ver(b, true));
@@ -337,10 +350,10 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   function rects(b) { const z = b.zona(), d = dLect(b), k = H / 2 / tanV / (d - z.z), cy = H / 2 - 0.02 * d * k; const y = cy - z.y * k, h = z.y * 2 * k; return { izq: { x: W / 2 - z.x1 * k, y, w: (z.x1 - z.x0) * k, h }, der: { x: W / 2 + z.x0 * k, y, w: (z.x1 - z.x0) * k, h } }; }
 
   const api = {
-    etiqueta: null, pieFrase: null,
+    etiqueta: null, pieFrase: null, entrado,
     enfoca(id) { const b = porId[id]; if (b) { asegura(b); foco = b; } },
     ordenar(grupos, ya) { colocar(grupos, ya); }, sincroniza, baldas,
-    abrir(id) { if (activo) api.cerrar(); const b = porId[id]; if (b.px < 640) { b.px = 640; b.cambiarPortada(portadaDe(b.d, 640)); } asegura(b); activo = b; b.dir = 1; b.listo = false; b.asomaT = false; sobre = null; canvas.style.cursor = ''; },
+    abrir(id) { if (activo) api.cerrar(); const b = porId[id]; if (b.px < 640) { const c = portadaDe(b.d, 640); if (c.width > 64) b.cambiarPortada(c); } asegura(b); activo = b; b.dir = 1; b.listo = false; b.asomaT = false; sobre = null; canvas.style.cursor = ''; },
     cerrar() { if (!activo) return; onCerrando(activo.d.id); if (activo.hojasP) { activo.hojasP = null; activo.quitarHojas(); } activo.dir = -1; foco = null; activo = null; },
     pasar(dir) { return new Promise(ok => { if (!activo || calma) return ok(); activo.hojasP = { t: 0, dir, fin: ok }; }); },
     filtrar(ids) { for (const b of LS) b.yesoT = ids && !ids.has(b.d.id) ? 1 : 0; for (const b of LS) b.asomaT = ids ? ids.has(b.d.id) && ids.size < 14 : b.d.id === api.reaparece; if (ids?.size && !LS.some(b => ids.has(b.d.id) && b.a.f >= desT / PASO - 0.1 && b.a.f <= desT / PASO + 1.1)) { const b = LS.filter(b => ids.has(b.d.id)).sort((a, b) => a.a.f - b.a.f)[0]; if (b) asegura(b); } },
@@ -349,8 +362,30 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     luz(n) { luz = n; if (calma || T === 0) pasoLuz(0, true); },
     mover, focoId: () => foco?.d.id, rects: () => activo && rects(activo), medir,
   };
-  medir(); new ResizeObserver(() => { medir(); if (activo?.listo) onAbierto(activo.d.id, rects(activo), true); }).observe(canvas);
-  api.arrancar = () => { arrancada = true; LS.forEach(b => { b.entra = calma ? 1 : -0.25 - (b.a.x + E.W / 2) / E.W * 0.9 - Math.min(b.a.f, 3) * 0.25; }); if (fraseSig) { pintaFrase(fraseSig); fraseSig = null; }
+  if (recordada && Date.now() - recordada.dia < 6048e5) { calidad = [1, 0.75, 0.6].includes(recordada.calidad) ? recordada.calidad : 1; sombraCada = recordada.sombraCada === 2 ? 2 : 1; paso = Math.min(3, Math.max(0, recordada.paso | 0)); }
+  medir(); new ResizeObserver(() => { if (canvas.clientWidth === W && canvas.clientHeight === H) return; medir(); if (activo?.listo) onAbierto(activo.d.id, rects(activo), true); }).observe(canvas);
+  // Antes de enseñar nada: materiales compilados y texturas ya en la gráfica, a trozos para no bloquear la página
+  const respira = () => new Promise(r => setTimeout(r)), tope2 = ms => new Promise(r => setTimeout(r, ms));
+  // Como compileAsync, pero sin fallar si un material se tira mientras espera
+  const compila = (e, c, ms) => { const pend = R.compile(e, c), fin = Date.now() + ms; return (async () => { while (pend.size && Date.now() < fin) { for (const m of pend) { const p = R.properties.get(m).currentProgram; if (!p || p.isReady()) pend.delete(m); } if (pend.size) await tope2(10); } })(); };
+  const texturas = () => { const s = new Set([gobo]); escena.traverse(o => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'bumpMap', 'emissiveMap']) if (m[k]) s.add(m[k]); }); return s; };
+  api.preparar = async () => {
+    entradaDe(); if (fraseSig) { pintaFrase(fraseSig); fraseSig = null; } pasoLuz(0, true);
+    await compila(escena, cam, 2500);
+    let t = performance.now(); for (const x of texturas()) { R.initTexture(x); if (performance.now() - t > 12) { await respira(); t = performance.now(); } }
+    const b = LS[0], de = b ? b.bloques.flatMap(o => [o.dentro, o.arriba]) : []; de.forEach(m => { m.castShadow = true; }); // también la sombra de las hojas
+    cuadroA(performance.now()); t0 = null; if (b) { const a = b.alfa; b.alfa = -1; b.abrir(a); } // un fotograma completo, todavía oculto
+    const gl = R.getContext(), f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); // y la gráfica lo ha terminado de verdad
+    for (let i = 0; f && i < 150; i++) { const e = gl.clientWaitSync(f, 0, 0); if (e !== gl.TIMEOUT_EXPIRED) break; await tope2(16); } if (f) gl.deleteSync(f);
+  };
+  // Y con la estantería ya quieta, lo que hará falta al abrir el primer libro (se dibuja en otro búfer, con otros programas)
+  api.preparaLectura = async () => {
+    if (activo) return; const en = (d, e, c) => { R.setRenderTarget(d); const p = compila(e, c, 4000); R.setRenderTarget(null); return p; };
+    await en(rt, escena, cam); mueble.visible = false; const sinLamparas = en(null, escena, cam); mueble.visible = true; await sinLamparas; // el libro abierto se dibuja aparte, sin el mueble
+    quad.material = mBlur; await en(b1, qs, qc); quad.material = mFin; await en(null, qs, qc);
+  };
+  const entradaDe = () => LS.forEach(b => { b.entra = calma ? 1 : -0.25 - (b.a.x + E.W / 2) / E.W * 0.9 - Math.min(b.a.f, 3) * 0.25; });
+  api.arrancar = () => { arrancada = true; entradaDe(); entrada = calma ? 1 : 0; if (fraseSig) { pintaFrase(fraseSig); fraseSig = null; }
     const vuelta = ms => { requestAnimationFrame(vuelta); if (!document.hidden && (!api.tapada?.() || LS.some(b => b.p > 0))) cuadroA(ms); else t0 = null; }; requestAnimationFrame(vuelta); };
   return api;
 }

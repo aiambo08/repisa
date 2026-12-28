@@ -128,15 +128,16 @@ async function pideMini(l, kf) {
 }
 const enBlanco = c => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="69" height="100"><rect width="69" height="100" fill="${c}"/></svg>`)}`; // mientras llega la foto
 const urlPortada = l => { const kf = claveFoto(l) && 'f' + claveRecorte(l); if (kf && urls.has(kf)) return urls.get(kf); if (l.portadaId && !l.encuadre) { pideMini(l, kf); return enBlanco(l.color); } if (sinFoto(l)) return enBlanco(l.color); const f = lienzoDe(l), k = f ? kf : [l.titulo, l.autor, l.color, l.tinta, l.letra, l.motivo || l.id, l.estado === 'quiero'].join('|'); if (!urls.has(k)) urls.set(k, dibuja(l, LIBROS.length > 40 ? 300 : 480).toDataURL('image/jpeg', 0.88)); return urls.get(k); };
-const puestas = new Map(); let cargando = false, repasar = false; // puestas: qué foto lleva ya cada libro
+const puestas = new Map(); let cargando = false, repasar = false, entrando = true; // puestas: qué foto lleva ya cada libro
+const hueco = () => new Promise(r => window.requestIdleCallback ? requestIdleCallback(r, { timeout: 160 }) : setTimeout(r, 30)); // con la estantería a la vista, de una en una y sin quitarle fotogramas
 async function cargaFotos() { // al llegar cada foto se actualizan sus tres sitios
-  if (cargando) { repasar = true; return; } cargando = true;
+  if (entrando && !listaVista) return; if (cargando) { repasar = true; return; } cargando = true;
   do { repasar = false; const cola = LIBROS.filter(l => claveFoto(l) && !rotas.has(claveFoto(l)) && puestas.get(l.id) !== claveRecorte(l));
-    await Promise.all([1, 2, 3, 4].map(async () => { for (let l; (l = cola.shift());) { await asegura(l); const v = porId[l.id]; if (!v || !originalDe(v)) continue; puestas.set(v.id, claveRecorte(v)); refrescaPortada(v); suelta(); } }));
+    await Promise.all([1, 2, 3, 4].map(async () => { for (let l; (l = cola.shift());) { await asegura(l); const v = porId[l.id]; if (!v || !originalDe(v)) continue; puestas.set(v.id, claveRecorte(v)); refrescaPortada(v); suelta(); if (!listaVista && !fichaAbierta) await hueco(); } }));
   } while (repasar); cargando = false;
 }
 const quitaPuesta = l => { if (sinFoto(l) && puestas.delete(l.id)) queueMicrotask(cargaFotos); };
-function refrescaPortada(l) { escena?.portada(l.id, dibuja(l, LIBROS.length > 40 && abierto !== l.id ? 256 : 640)); if (!listaVista && !fichaAbierta) return; const u = urlPortada(l), m = document.querySelector(`#lista [data-id="${l.id}"] img`); if (m) m.src = u; if (abierto === l.id && fichaAbierta) { $('dPortada').src = u; } }
+function refrescaPortada(l) { escena?.portada(l.id, dibuja(l, abierto === l.id ? 640 : 256)); if (!listaVista && !fichaAbierta) return; const u = urlPortada(l), m = document.querySelector(`#lista [data-id="${l.id}"] img`); if (m) m.src = u; if (abierto === l.id && fichaAbierta) { $('dPortada').src = u; } }
 const guardaLocal = (id, c) => { if (c) { subidas[id] = encoge(c, c.width, c.height, 900).toDataURL('image/jpeg', 0.82); lienzos['l:' + id] = c; } else { delete subidas[id]; delete lienzos['l:' + id]; } for (const m of [urls, recortes]) for (const k of [...m.keys()]) if (k.startsWith((m === urls ? 'fl:' : 'l:') + id + '|')) m.delete(k); return guarda.pon('portadas', subidas); };
 // ---------- ficha del libro (desde la lista) ----------
 const DIST = { mural: 'Mural', columna: 'Columna', una: 'Una a una' }, FOCO = { todo: 'Todo', frases: 'Frases', nota: 'Mi nota' };
@@ -386,10 +387,11 @@ addEventListener('keydown', e => {
 
 // ---------- arranque ----------
 almacen.conecta().catch(() => { almacen.modo = 'error'; actualiza(); });
+const trayendo = import('./escena.js'); trayendo.catch(() => { }); // se descarga a la vez que las letras y los libros
+const letras = Promise.race([Promise.all(['400 40px Anton', '600 40px Literata', '500 40px Literata', '700 40px "Bodoni Moda"', '700 40px Archivo', '500 40px Archivo', '600 40px Archivo'].map(f => document.fonts.load(f))).catch(() => { }), espera(3500)]);
 await Promise.race([almacen.listo, espera(4000)]); actualiza();
 try {
-  await Promise.race([Promise.all(['400 40px Anton', '600 40px Literata', '500 40px Literata', '700 40px "Bodoni Moda"', '700 40px Archivo', '500 40px Archivo', '600 40px Archivo'].map(f => document.fonts.load(f))), espera(3500)]);
-  const { crearEscena } = await import('./escena.js');
+  await letras; const { crearEscena } = await trayendo;
   const et = $('etiqueta');
   escena = crearEscena($('sala'), {
     calma, portadaDe: (l, px) => { const v = porId[l.id] || l; quitaPuesta(v); if (sinFoto(v)) { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 4; g.fillStyle = v.color; g.fillRect(0, 0, 4, 4); return c; } return dibuja(v, px); },
@@ -399,12 +401,14 @@ try {
     onAbierto: (id, r, solo) => { if (id !== abierto) return; encaja(r); if (!solo) { muestra(true); if (!document.activeElement?.closest('#lectura')) $('cerrar').focus({ preventScroll: true, focusVisible: false }); } },
     onCerrando: alCerrar,
   });
-  enMarcha = true; escena.sincroniza(LIBROS); luz(luzHora); ordenar(orden, true); recordar(); escena.tapada = () => listaVista || fichaAbierta; escena.arrancar(); cargaFotos(); almacen.listo.then(() => cola.corre()); // sin gastar gráfica cuando no se ve
+  for (let i = 6; i < LIBROS.length; i += 6) { escena.sincroniza(LIBROS.slice(0, i)); await espera(0); } // a trozos: la página responde mientras se montan
+  enMarcha = true; escena.sincroniza(LIBROS); luz(luzHora); ordenar(orden, true); recordar(); escena.tapada = () => listaVista || fichaAbierta; await escena.preparar(); escena.arrancar(); // sin gastar gráfica cuando no se ve
+  Promise.race([escena.entrado, espera(9000)]).then(async () => { entrando = false; await escena.preparaLectura().catch(() => { }); cargaFotos(); almacen.listo.then(() => cola.corre()); }); // lo demás, cuando los libros ya están en su sitio
   $('bSube').onclick = () => escena.baldas(Math.ceil(balda - 0.05) - 1); $('bBaja').onclick = () => escena.baldas(Math.floor(balda + 0.05) + 1); document.body.classList.add('listo');
   const pf = $('pieFrase').style;
   const sigueEtiquetas = () => { requestAnimationFrame(sigueEtiquetas); const e = escena.etiqueta, p = escena.pieFrase; if (e) et.style.transform = `translate(${Math.round(Math.min(innerWidth - et.offsetWidth - 8, Math.max(8, e.x - et.offsetWidth / 2)))}px,${Math.round(e.y - et.offsetHeight - 8)}px)`; if (p) { pf.transform = `translate(${p.x}px,${p.y}px)`; pf.opacity = p.o; } };
   sigueEtiquetas();
   window.repisa = { abrir, cerrar, ordenar, luz, pasar };
 } catch (err) { // sin WebGL: la biblioteca sigue siendo usable como lista
-  console.error(err); enMarcha = true; cargaFotos(); almacen.listo.then(() => cola.corre()); luz(luzHora); ordenar(orden, true); document.body.classList.add('listo'); lista(true); $('verLista').hidden = true;
+  console.error(err); enMarcha = true; entrando = false; cargaFotos(); almacen.listo.then(() => cola.corre()); luz(luzHora); ordenar(orden, true); document.body.classList.add('listo'); lista(true); $('verLista').hidden = true;
 }

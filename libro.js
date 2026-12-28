@@ -29,6 +29,9 @@ const parche = (nx, ny, mat, uv) => {
   const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m;
 };
 
+// Las caras seguidas con el mismo material se dibujan de una vez
+const junta = (geo, mats) => { const gs = geo.groups; geo.groups = []; for (const g of gs) { const u = geo.groups.at(-1); if (u && mats[u.materialIndex] === mats[g.materialIndex]) u.count += g.count; else geo.groups.push({ ...g }); } return new THREE.Mesh(geo, mats); };
+
 export class Libro {
   constructor(datos, tx, px = 640) {
     this.d = datos; this.tx = tx; this.px = px;
@@ -54,13 +57,13 @@ export class Libro {
     const gl = new THREE.BoxGeometry(this.S, this.h, B, 10, 1, 1), p = gl.attributes.position;
     for (let i = 0; i < p.count; i++) { const u = p.getX(i) / (this.S / 2), z = p.getZ(i); p.setZ(i, z - B / 2 - 0.055 * Math.sqrt(Math.max(0, 1 - u * u * 0.96))); }
     gl.computeVertexNormals();
-    this.espina = new THREE.Mesh(gl, [liso, liso, liso, liso, guarda, espina]);
+    this.espina = junta(gl, [liso, liso, liso, liso, guarda, espina]);
 
     // Tapas con bisagra
     this.tapas = [-1, 1].map(s => {
       const piv = new THREE.Group(); piv.position.set(s * this.th / 2, 0, 0);
       const caja = new THREE.BoxGeometry(B, this.h, this.w - 0.05);
-      const m = new THREE.Mesh(caja, s < 0 ? [guarda, cara, liso, liso, liso, liso] : [liso, guarda, liso, liso, liso, liso]);
+      const m = junta(caja, s < 0 ? [guarda, cara, liso, liso, liso, liso] : [liso, guarda, liso, liso, liso, liso]);
       m.position.set(s * B / 2, 0, (this.w + 0.05) / 2); piv.add(m); this.g.add(piv); m.castShadow = m.receiveShadow = true;
       return piv;
     });
@@ -84,7 +87,7 @@ export class Libro {
     golpe.position.z = this.w / 2 - 0.05; golpe.visible = false; golpe.userData.libro = this; this.golpe = golpe; this.g.add(golpe);
   }
   tirar() { this.g.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { if (m.map && m.map !== this.tx.canto) m.map.dispose(); m.dispose(); } }); this.g.removeFromParent(); }
-  cambiarPortada(c) { this.cara.map.dispose(); this.cara.map = this.tex(c); }
+  cambiarPortada(c) { this.cara.map.dispose(); this.cara.map = this.tex(c); this.px = c.width; }
   largo(u) { return this.wp * u ** 1.7; }
 
   // Punto de una hoja: s lado, v distancia a la tapa, l distancia al lomo, a ángulo de apertura
@@ -95,6 +98,7 @@ export class Libro {
   abrir(a) {
     if (Math.abs(a - this.alfa) < 1e-5) return; this.alfa = a;
     this.tapas[0].rotation.y = -a; this.tapas[1].rotation.y = a;
+    for (const b of this.bloques) { b.dentro.visible = a > 0; for (const k of ['dentro', 'arriba', 'abajo', 'frente']) b[k].castShadow = a > 0; } // cerrado, las tapas ya dan toda la sombra
     const q = { x: 0, z: 0 }, t2 = this.th / 2, H = this.hp / 2;
     for (const b of this.bloques) {
       const P = k => b[k].geometry.attributes.position;
