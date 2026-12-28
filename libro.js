@@ -32,6 +32,8 @@ const parche = (nx, ny, mat, uv) => {
 // Las caras seguidas con el mismo material se dibujan de una vez
 const junta = (geo, mats) => { const gs = geo.groups; geo.groups = []; for (const g of gs) { const u = geo.groups.at(-1); if (u && mats[u.materialIndex] === mats[g.materialIndex]) u.count += g.count; else geo.groups.push({ ...g }); } return new THREE.Mesh(geo, mats); };
 
+const invisible = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); invisible.dispose = () => { }; // compartido: solo sirve para dar sombra
+
 export class Libro {
   constructor(datos, tx, px = 640) {
     this.d = datos; this.tx = tx; this.px = px;
@@ -79,6 +81,10 @@ export class Libro {
       this.g.add(o.dentro, o.arriba, o.abajo, o.frente); return o;
     });
 
+    // Cerrado, una sola caja da la sombra de todo el libro
+    this.bulto = new THREE.Mesh(new THREE.BoxGeometry(this.S - 0.01, this.h - 0.01, this.w + B / 2), invisible); this.bulto.position.z = this.w / 2 - B * 0.75; this.g.add(this.bulto);
+    this.piezas = [this.espina, ...this.tapas.map(t => t.children[0]), ...this.bloques.flatMap(b => [b.arriba, b.abajo, b.frente])];
+
     this.cintas = []; this.marcas();
     if (datos.leyendo) this.cinta();
     this.hojas = []; this.alfa = -1; this.abrir(0);
@@ -98,6 +104,7 @@ export class Libro {
   abrir(a) {
     if (Math.abs(a - this.alfa) < 1e-5) return; this.alfa = a;
     this.tapas[0].rotation.y = -a; this.tapas[1].rotation.y = a;
+    this.bulto.castShadow = this.bulto.visible = !(a > 0); this.espina.castShadow = a > 0; for (const t of this.tapas) t.children[0].castShadow = a > 0;
     for (const b of this.bloques) { b.dentro.visible = a > 0; for (const k of ['dentro', 'arriba', 'abajo', 'frente']) b[k].castShadow = a > 0; } // cerrado, las tapas ya dan toda la sombra
     const q = { x: 0, z: 0 }, t2 = this.th / 2, H = this.hp / 2;
     for (const b of this.bloques) {

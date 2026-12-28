@@ -32,7 +32,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   // ---------- luz ----------
   const cielo = new THREE.HemisphereLight('#fff', '#fff', 1.7); escena.add(cielo);
   const sol = new THREE.SpotLight('#fff', 4, 0, 0.42, 0, 0); sol.castShadow = true;
-  sol.shadow.mapSize.set(2048, 2048); sol.shadow.radius = 7; sol.shadow.blurSamples = 14; sol.shadow.bias = -0.0006; sol.shadow.normalBias = 0.02;
+  sol.shadow.mapSize.set(1024, 1024); sol.shadow.radius = 3.5; sol.shadow.blurSamples = 14; sol.shadow.bias = -0.0006; sol.shadow.normalBias = 0.02;
   sol.shadow.camera.near = 6; sol.shadow.camera.far = 40; escena.add(sol, sol.target);
   const flexo = new THREE.DirectionalLight('#fffdf9', 0); escena.add(flexo, flexo.target); // luz de lectura, solo para el libro abierto
   const lamparas = [];
@@ -143,6 +143,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     const b = new Libro(d, tx, PX); Object.assign(b, { p: 0, dir: 0, flota: 0, asoma: 0, yesoT: 0, de: null, a: null, vuelo: 1, retraso: 0, entra: 1, hojasP: null });
     // b.golpe no se dibuja: solo recibe el ratón
     b.actual = () => { const t = b.vuelo >= 1 || !b.de ? 1 : io(b.vuelo), d = b.de || b.a; return { x: d.x + (b.a.x - d.x) * t, y: d.y + (b.a.y - d.y) * t, z: d.z + (b.a.z - d.z) * t, rz: d.rz + (b.a.rz - d.rz) * t }; };
+    b.g.updateMatrixWorld = function (f) { if (this.visible) THREE.Group.prototype.updateMatrixWorld.call(this, f); }; // los que no se ven no gastan
     sala.add(b.g); LS.push(b); porId[d.id] = b; return b;
   }
   const quita = b => { b.tirar(); LS.splice(LS.indexOf(b), 1); delete porId[b.d.id]; if (sobre === b) sobre = null; if (foco === b) foco = null; };
@@ -194,13 +195,13 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   }
 
   // ---------- encuadre ----------
-  const cuadro = { dist: 20, cx: 0, cy: 3, ancho: 1, alto: 1 }; let W = 1, H = 1, dpr = 1, calidad = 1, real = 1, sombra = 2048;
+  const cuadro = { dist: 20, cx: 0, cy: 3, ancho: 1, alto: 1 }; let W = 1, H = 1, dpr = 1, calidad = 1, real = 1, sombra = 1024, llegando = !calma, dprEntrada = 1.25;
   const tanV = Math.tan(FOV * Math.PI / 360), base = new THREE.Vector3(), mira = new THREE.Vector3(), rat = { x: 0, y: 0, sx: 0, sy: 0 };
   const mkRT = (w, h, s) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: s });
   let rt = null, b1 = null, b2 = null;
   function medir() {
     remueve();
-    W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; real = devicePixelRatio || 1; dpr = Math.max(Math.min(real, 1.25), Math.min(real, 2) * calidad); // nunca por debajo de la nitidez de la pantalla normal
+    W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; real = devicePixelRatio || 1; dpr = llegando ? Math.min(real, dprEntrada) : Math.max(Math.min(real, 1.25), Math.min(real, 2) * calidad); // mientras entran los libros, menos píxeles; quieta, nunca por debajo de la nitidez de la pantalla normal
     R.setPixelRatio(dpr); R.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
     const ap = W / H, ancho = ap > 1.3; let bw = 12.6, bh = 14;
     if (ancho) { mueble.position.x = 3.05; frase.position.x = -5.9; bw = 18.2; bh = 9.7; cuadro.cx = 0; cuadro.cy = 2.95; }
@@ -247,7 +248,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   // ---------- interacción ----------
   const rayo = new THREE.Raycaster(), pt = new THREE.Vector2(); let sobre = null, activo = null, dentro = false, foco = null;
   const bajo = e => { const q = canvas.getBoundingClientRect(); pt.set((e.clientX - q.left) / q.width * 2 - 1, 1 - (e.clientY - q.top) / q.height * 2); rayo.setFromCamera(pt, cam);
-    const h = rayo.intersectObjects([...LS.map(b => b.golpe), frase], false)[0]; if (!h) return null; if (h.object === frase) return h.uv.y > 1 - fraseAlto / 6 ? 'frase' : null; return h.object.userData.libro; };
+    const h = rayo.intersectObjects([...LS.filter(b => b.g.visible).map(b => b.golpe), frase], false)[0]; if (!h) return null; if (h.object === frase) return h.uv.y > 1 - fraseAlto / 6 ? 'frase' : null; return h.object.userData.libro; };
   canvas.addEventListener('pointermove', e => { rat.x = e.clientX / W * 2 - 1; rat.y = e.clientY / H * 2 - 1; dentro = true; foco = null; if (!activo) { const o = bajo(e); sobre = o === 'frase' ? null : o; canvas.style.cursor = o ? 'pointer' : ''; } });
   canvas.addEventListener('pointerleave', () => { sobre = null; dentro = false; });
   canvas.addEventListener('click', e => { if (arrastrado) return; if (activo) return onElegir(null); const o = bajo(e); if (o) onElegir(o === 'frase' ? 'frase' : o.d.id); });
@@ -265,21 +266,21 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, () => { tacto = null; });
 
   // ---------- bucle ----------
-  let arrancada = false, t0 = null, T = 0, luz = 'manana', borde = 0, avisado = false, gob = 0;
+  let arrancada = false, t0 = null, T = 0, luz = 'manana', borde = 0, avisado = false, gob = 0, gobT = 0, nEnt = 0, tEnt = 0;
   const luzA = {}; for (const k of ['sol', 'cielo', 'suelo', 'velo', 'tinta']) luzA[k] = C(LUCES.manana[k]); luzA.pos = new THREE.Vector3(...LUCES.manana.pos);
   let entrada = calma ? 1 : 0, yaEntro; const entrado = new Promise(r => { yaEntro = r; });
   function pasoLuz(dt, ya) { const L = LUCES[luz], k = ya ? 1 : 1 - Math.exp(-3.2 * dt), c = C('#fff');
     for (const q of ['sol', 'cielo', 'suelo', 'velo', 'tinta']) luzA[q].lerp(c.set(L[q]), k); luzA.pos.lerp(new THREE.Vector3(...L.pos), k); for (const q of ['solI', 'amb', 'lampara', 'brillo']) lum[q] += (L[q] - lum[q]) * k;
     sol.color.copy(luzA.sol); sol.intensity = lum.solI; cielo.color.copy(luzA.cielo); cielo.groundColor.copy(luzA.suelo); cielo.intensity = lum.amb;
     sol.position.copy(luzA.pos); sol.position.x += cuadro.cx; sol.position.y -= des; sol.target.position.set(cuadro.ancha ? 0.6 : 0, (cuadro.ancha ? 2.7 : 4.6) - des, 0); sol.angle = cuadro.ancha ? 0.66 : 0.86;
-    uLamp.value = lum.lampara; ledM.opacity = lum.lampara; for (const l of lamparas) { l.intensity = lum.lampara * 7; l.position.y = l.userData.y - des; }
+    uLamp.value = lum.lampara; ledM.opacity = lum.lampara; for (const l of lamparas) { l.visible = lum.lampara > 0.004; l.intensity = lum.lampara * 7; l.position.y = l.userData.y - des; }
     fmat.color.copy(luzA.tinta); fmat.emissive.copy(luzA.tinta); fmat.emissiveIntensity = lum.brillo; mFin.uniforms.velo.value.copy(luzA.velo); }
 
   // Si va lento, prueba un ahorro cada vez y lo deshace si no ha servido (la lentitud puede no venir de la gráfica).
   function ponSombra(n) { if (n === sombra) return; sombra = n; const s = sol.shadow; s.map?.dispose(); s.mapPass?.dispose(); s.map = s.mapPass = null; s.mapSize.set(n, n); s.radius = 7 * n / 2048; remueve(); }
-  const AHORROS = [() => { calidad = 0.75; return () => { calidad = 1; }; }, () => { ponSombra(1024); return () => ponSombra(2048); }, () => { const c = calidad; calidad = 0.6; return () => { calidad = c; }; }];
+  const AHORROS = [() => { calidad = 0.75; return () => { calidad = 1; }; }, () => { ponSombra(512); return () => ponSombra(1024); }, () => { const c = calidad; calidad = 0.6; return () => { calidad = c; }; }];
   const LLAVE = 'repisa.calidad'; let recordada = null; try { recordada = JSON.parse(localStorage[LLAVE] || 'null'); } catch { } // lo que ya se aprendió en este equipo vale para la próxima visita, durante una semana
-  const recuerda = () => { try { localStorage[LLAVE] = JSON.stringify({ calidad, sombra, paso, dia: Date.now() }); } catch { } };
+  const recuerda = () => { try { localStorage[LLAVE] = JSON.stringify({ calidad, sombra, paso, entrada: dprEntrada, dia: Date.now() }); } catch { } };
   let paso = 0, deshacer = null, previo = 0, suma = 0, n = 0;
   function vigila(d) {
     if (window.__sinAjuste || entrada < 1 || T < 3 || d > 0.25) { suma = n = 0; return; } suma += d; if (++n < 20 || suma < 1.5) return; const media = suma / n; suma = n = 0;
@@ -298,7 +299,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     pared.position.y = 4 - des;
     base.set(cuadro.cx - 1.5 + rat.sx * 1.5 - ec * 3.5, cy + 0.75 - rat.sy * 0.7 + ec * 0.8, cuadro.dist - borde * 0.8 - ec * 3); mira.set(cuadro.cx + rat.sx * 0.2 - ec, cy - rat.sy * 0.1, 0);
     cam.position.copy(base); cam.lookAt(mira); cam.updateMatrixWorld();
-    if (!calma) { gob += dt; if (gob > 0.045) { gob = 0; pintaGobo(T); } }
+    if (!calma && !llegando) { gob += dt; gobT += dt; if (gob > 0.045) { gob = 0; pintaGobo(gobT); } }
     pasoLuz(dt);
 
     for (const s of seps) { s.k = sigue(s.k, s.tk, 9, dt); s.x = sigue(s.x, s.tx, 6, dt); if (s.nf !== undefined && s.nf !== s.f) { if (s.k > 0.05 && !s.cambia) s.cambia = true; if (s.cambia) { s.k = sigue(s.k, 0, 22, dt); if (s.k < 0.06) { s.f = s.nf; s.x = s.tx; s.cambia = false; } } } }
@@ -315,12 +316,14 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
       if (b.entra < 1) b.entra = Math.min(1, b.entra + dt / 0.95);
       b.flota = sigue(b.flota, f === b && b.p === 0 ? 1 : 0, 11, dt); b.asoma = sigue(b.asoma, b.asomaT && !b.p ? 1 : 0, 5, dt); b.uYeso.value = sigue(b.uYeso.value, b.p > 0 ? 0 : b.yesoT, 7, dt);
       if (b.dir) { b.p = Math.min(1, Math.max(0, b.p + b.dir * dt / (calma ? 0.12 : b.dir > 0 ? T_ABRIR : T_CERRAR))); if (b.p === 1 && b === activo && !b.listo) { b.listo = true; onAbierto(b.d.id, rects(b)); } if (b.p === 0) b.dir = 0; }
-      posar(b, dt); b.g.visible = b.p > 0 || b.vuelo < 1 || Math.abs(b.a.y - cy) < cuadro.dist * tanV + 2.2; blur = Math.max(blur, suave(seg(b.p, 0.26, 0.8)));
+      posar(b, dt); b.g.visible = b.p > 0 || b.vuelo < 1 || Math.abs(b.a.y - cy) < cuadro.dist * tanV + 1.6; blur = Math.max(blur, suave(seg(b.p, 0.26, 0.8)));
     }
     if (avisado !== (f?.d.id || false)) { avisado = f?.d.id || false; onFlotar(f ? f.d : null); }
     if (f) { P1.set(0, f.h / 2 + 0.18, 0).applyMatrix4(f.g.matrixWorld).project(cam); api.etiqueta = { x: (P1.x + 1) / 2 * W, y: (1 - P1.y) / 2 * H }; }
     P1.set(frase.position.x - 2.56 * frase.scale.x, frase.position.y + (3 - fraseAlto) * frase.scale.x - 0.12, 0).project(cam); api.pieFrase = { x: (P1.x + 1) / 2 * W, y: (1 - P1.y) / 2 * H, o: fmat.opacity * (1 - borde) };
-    dibujar(blur); if (yaEntro && arrancada && entrada >= 1 && LS.every(b => b.entra >= 1)) { yaEntro(); yaEntro = null; }
+    if (llegando && arrancada && crudo > 0 && crudo < 0.25) { nEnt++; tEnt += crudo; }
+    const fin = yaEntro && arrancada && entrada >= 1 && LS.every(b => b.entra >= 1); if (fin && llegando) { llegando = false; medir(); if (nEnt > 20 && tEnt / nEnt > 0.021 && dprEntrada > 1) { dprEntrada = 1; recuerda(); } } // ya quietos: nitidez completa. Si ha ido justo, la próxima vez entra más ligero
+    dibujar(blur); if (fin) { yaEntro(); yaEntro = null; }
   }
   canvas.addEventListener('webglcontextrestored', () => remueve());
   let quieta = 0, huella = 0; const remueve = () => { quieta = 0; huella = NaN; };
@@ -329,6 +332,10 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     for (const b of LS) { const p = b.g.position, q = b.g.quaternion; s(p.x); s(p.y); s(p.z); s(q.x); s(q.y); s(q.z); s(b.g.visible ? 1 : 0); s(b.alfa); s(b.cintas.length); }
     for (const x of seps) { s(x.x); s(x.k); s(x.f); } for (const a of adornos) { s(a.position.x); s(a.position.y); s(a.scale.x); }
     const m = !(Math.abs(h - huella) < 0.004); if (m) huella = h; return m; }
+  // Este tipo de sombra también dibuja en su mapa todo lo que la recibe; a los libros cerrados ya los representa su caja
+  const pintaSombras = R.shadowMap.render; R.shadowMap.render = function (...a) {
+    if (!this.autoUpdate && !this.needsUpdate) return; const ps = []; for (const b of LS) if (b.g.visible && b.bulto.castShadow) for (const m of b.piezas) { m.receiveShadow = false; ps.push(m); }
+    try { pintaSombras.apply(this, a); } finally { for (const m of ps) m.receiveShadow = true; } };
   const ver = (b, si) => { for (const m of b.mats) { m.colorWrite = si; m.depthWrite = si; } };
   function dibujar(blur) {
     const h = LS.filter(b => b.p > 0);
@@ -363,7 +370,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     luz(n) { luz = n; if (calma || T === 0) pasoLuz(0, true); },
     mover, focoId: () => foco?.d.id, rects: () => activo && rects(activo), medir,
   };
-  if (recordada && Date.now() - recordada.dia < 6048e5) { calidad = [1, 0.75, 0.6].includes(recordada.calidad) ? recordada.calidad : 1; ponSombra(recordada.sombra === 1024 ? 1024 : 2048); paso = Math.min(3, Math.max(0, recordada.paso | 0)); }
+  if (recordada && Date.now() - recordada.dia < 6048e5) { calidad = [1, 0.75, 0.6].includes(recordada.calidad) ? recordada.calidad : 1; ponSombra(recordada.sombra === 512 ? 512 : 1024); if (recordada.entrada === 1) dprEntrada = 1; paso = Math.min(3, Math.max(0, recordada.paso | 0)); }
   medir(); new ResizeObserver(() => { if (canvas.clientWidth === W && canvas.clientHeight === H) return; medir(); if (activo?.listo) onAbierto(activo.d.id, rects(activo), true); }).observe(canvas);
   // Antes de enseñar nada: materiales compilados y texturas ya en la gráfica, a trozos para no bloquear la página
   const respira = () => new Promise(r => setTimeout(r)), tope2 = ms => new Promise(r => setTimeout(r, ms));
@@ -383,6 +390,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   api.preparaLectura = async () => {
     if (activo) return; const en = (d, e, c) => { R.setRenderTarget(d); const p = compila(e, c, 4000); R.setRenderTarget(null); return p; };
     await en(rt, escena, cam); mueble.visible = false; const sinLamparas = en(null, escena, cam); mueble.visible = true; await sinLamparas; // el libro abierto se dibuja aparte, sin el mueble
+    for (const d of [rt, null]) { const v = lamparas[0].visible; for (const l of lamparas) l.visible = !v; const p = en(d, escena, cam); for (const l of lamparas) l.visible = v; await p; } // y el cambio entre día y noche
     quad.material = mBlur; await en(b1, qs, qc); quad.material = mFin; await en(null, qs, qc);
   };
   const entradaDe = () => LS.forEach(b => { b.entra = calma ? 1 : -0.25 - (b.a.x + E.W / 2) / E.W * 0.9 - Math.min(b.a.f, 3) * 0.25; });

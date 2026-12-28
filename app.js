@@ -403,8 +403,8 @@ try {
   });
   const conFoto = LIBROS.filter(claveFoto); if (conFoto.length <= 24) await Promise.race([Promise.all(conFoto.map(asegura)), espera(900)]); // en bibliotecas pequeñas, las fotos ya entran puestas
   for (let i = 6; i < LIBROS.length; i += 6) { escena.sincroniza(LIBROS.slice(0, i)); await espera(0); } // a trozos: la página responde mientras se montan
-  enMarcha = true; escena.sincroniza(LIBROS); for (const l of LIBROS) if (originalDe(l)) puestas.set(l.id, claveRecorte(l)); luz(luzHora); ordenar(orden, true); recordar(); escena.tapada = () => listaVista || fichaAbierta; await escena.preparar(); escena.arrancar(); // sin gastar gráfica cuando no se ve
-  Promise.race([escena.entrado, espera(9000)]).then(async () => { entrando = false; await escena.preparaLectura().catch(() => { }); cargaFotos(); almacen.listo.then(() => cola.corre()); }); // lo demás, cuando los libros ya están en su sitio
+  enMarcha = true; escena.sincroniza(LIBROS); for (const l of LIBROS) if (originalDe(l)) puestas.set(l.id, claveRecorte(l)); luz(luzHora); ordenar(orden, true); recordar(); escena.tapada = () => listaVista || fichaAbierta; await escena.preparar(); document.body.classList.add('entrando'); escena.arrancar(); // sin gastar gráfica cuando no se ve
+  Promise.race([escena.entrado, espera(9000)]).then(async () => { entrando = false; document.body.classList.remove('entrando'); await escena.preparaLectura().catch(() => { }); cargaFotos(); almacen.listo.then(() => cola.corre()); }); // lo demás, cuando los libros ya están en su sitio
   $('bSube').onclick = () => escena.baldas(Math.ceil(balda - 0.05) - 1); $('bBaja').onclick = () => escena.baldas(Math.floor(balda + 0.05) + 1); document.body.classList.add('listo');
   const pf = $('pieFrase').style;
   const sigueEtiquetas = () => { requestAnimationFrame(sigueEtiquetas); const e = escena.etiqueta, p = escena.pieFrase; if (e) et.style.transform = `translate(${Math.round(Math.min(innerWidth - et.offsetWidth - 8, Math.max(8, e.x - et.offsetWidth / 2)))}px,${Math.round(e.y - et.offsetHeight - 8)}px)`; if (p) { pf.transform = `translate(${p.x}px,${p.y}px)`; pf.opacity = p.o; } };
