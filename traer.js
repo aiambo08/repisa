@@ -61,7 +61,7 @@ export function abrirTraer({ almacen, alTraer }) {
 // Cola de portadas: trabaja de fondo, por tandas, y sigue donde lo dejó al volver a abrir la página.
 export function crearCola({ almacen, aLienzo, alAvance }) {
   const st = { total: 0, hechas: 0, activa: false, sinRed: false }, saltados = new Set();
-  const faltan = () => [...almacen.libros.values()].filter(l => l.pide && !saltados.has(l.id));
+  const faltan = () => [...almacen.libros.values()].filter(l => l.pide && !saltados.has(l.id) && !(almacen.ajenos.get(l.id) > Date.now()));
   async function una(l, datos) {
     const fijo = l.pide.startsWith('fijo:'), cambio = { pide: '' }; let c = +l.pide.split(':')[1] || datos?.cover || 0;
     if (!c && l.pide === 'buscar') { const h = await catalogo.encuentra(l.titulo, l.autor); if (h) { c = h.cover; datos = { pags: h.pags, ...datos, temas: datos?.temas?.length ? datos.temas : h.temas }; } }

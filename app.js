@@ -4,6 +4,7 @@ import { contraste, oscurece } from './colores.js';
 import { crearAlmacen, limpio, local, porque, ESTADOS } from './almacen.js';
 import { abrirEditor } from './editor.js';
 import { abrirTraer, crearCola } from './traer.js';
+import { crearNube } from './nube.js';
 
 const $ = i => document.getElementById(i), raiz = document.documentElement;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -107,13 +108,13 @@ const subidas = guarda.lee('portadas', {}), lienzos = {}, urls = new Map(); // s
 const encoge = (i, w, h, max) => { const k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height); return c; };
 const aLienzo = async src => { const i = new Image(); i.src = src; await i.decode(); return encoge(i, i.naturalWidth, i.naturalHeight, 1400); }; // la foto entera; el encuadre se aplica al dibujar
 const copia = c => { const d = document.createElement('canvas'); d.width = c.width; d.height = c.height; d.getContext('2d').drawImage(c, 0, 0); return d; };
-const claveFoto = l => l.portadaId || (subidas[l.id] ? 'l:' + l.id : ''), rotas = new Set();
+const claveFoto = l => l.portadaId || (subidas[l.id] ? 'l:' + l.id : ''), rotas = new Set(), sinRed = new Set(); // sinRed: fotos que están en la nube y no se han podido bajar aún
 const sinFoto = l => { const k = l && claveFoto(l); return !!k && !lienzos[k] && !rotas.has(k); };
 // Con cientos de libros no caben todas las fotos en memoria: se quedan las últimas y el resto se relee al hacer falta.
 const suelta = () => { const k = Object.keys(lienzos).filter(x => !x.startsWith('l:')); for (const x of k.slice(0, -24)) delete lienzos[x]; for (const x of [...recortes.keys()].slice(0, -10)) recortes.delete(x); };
 async function asegura(l) {
   const k = claveFoto(l); if (!k || lienzos[k]) return; let u = '';
-  try { if (k.startsWith('l:')) u = subidas[l.id]; else { const b = await almacen.foto(k); if (!b) throw 0; u = URL.createObjectURL(b); } lienzos[k] = await aLienzo(u); } catch { rotas.add(k); } finally { if (u.startsWith('blob:')) URL.revokeObjectURL(u); }
+  try { if (k.startsWith('l:')) u = subidas[l.id]; else { const b = await almacen.foto(k); if (!b) throw 0; u = URL.createObjectURL(b); } lienzos[k] = await aLienzo(u); } catch (e) { rotas.add(k); if (e?.code === 'sin-red') sinRed.add(k); } finally { if (u.startsWith('blob:')) URL.revokeObjectURL(u); }
 }
 const originalDe = l => { const k = claveFoto(l); return (k && lienzos[k]) || null; }, recortes = new Map();
 const claveRecorte = l => claveFoto(l) + '|' + JSON.stringify([l.encuadre, l.color]);
@@ -261,6 +262,24 @@ async function conservaEjemplos(menos) {
 // ---------- traer de Goodreads ----------
 const cola = crearCola({ almacen, aLienzo, alAvance: () => estado() });
 const trae = () => abrirTraer({ almacen, alTraer: async libros => { const antes = haEmpezado(); await almacen.guardarVarios(libros); if (!antes) await conservaEjemplos(); if (fichaAbierta) cerrarFicha(); actualiza(); avisa(`${libros.length === 1 ? 'Un libro ya está' : `${libros.length} libros ya están`} en tu biblioteca. Las portadas van llegando.`, true); cola.corre(); } });
+// ---------- sincronización ----------
+let faseNube = '', pideSalir = false; const nube = crearNube({ almacen, ocupada: () => $('editor').open || pendiente, alCambiar: st => {
+  if (st.fase === 'al-dia' && sinRed.size) { for (const k of sinRed) rotas.delete(k); sinRed.clear(); cargaFotos(); }
+  if (st.fase !== faseNube) { const antes = faseNube; faseNube = st.fase; if (antes === 'sincronizando' && st.fase === 'al-dia' && !nube.avisada) { nube.avisada = true; avisa('Biblioteca sincronizada.', true); } if (st.fase === 'sin-permiso') avisa('Esa cuenta no tiene permiso para usar esta biblioteca.', true); estado(); }
+  const z = $('zonaNube'); if (z) z.innerHTML = zonaNube(); } });
+const dicho = { entrando: 'Esperando a que elijas tu cuenta.', sincronizando: 'Sincronizando', 'sin-red': 'Sin conexión. Tus cambios están guardados aquí y se subirán en cuanto vuelva.', 'sin-permiso': 'Esa cuenta no tiene permiso para usar esta biblioteca. Sal y entra con otra.', fallo: 'No se ha podido sincronizar. Lo intentaré otra vez en un momento.' };
+function zonaNube() {
+  const c = nube.correo ? `<b>${esc(nube.correo)}</b>` : '';
+  if (nube.fase === 'fuera' || nube.fase === 'entrando') return `<h2>En todos tus dispositivos</h2><p>Entra con tu cuenta de Google en el ordenador y en el móvil para tener la misma biblioteca en los dos. Tus libros, notas y portadas se guardarán también en tu base de datos de Firebase, un servicio de Google.</p><div class="cambio"><button class="boton" id="nEntra"${nube.fase === 'entrando' ? ' disabled' : ''}>Entrar con Google</button></div><p class="falta" id="nError" role="alert"></p>`;
+  if (nube.fase === 'otra') return `<h2>Has entrado con otra cuenta</h2><p>Este navegador tiene libros que se sincronizaban con una cuenta distinta de ${c}. Si los quitas de aquí, se perderá lo que aún no se hubiera subido a la otra.</p><div class="cambio"><button class="boton" id="nSuma">Sumarlos a esta cuenta</button><button class="boton" id="nCambia">Quitarlos de aquí y usar los de esta cuenta</button><button class="boton" id="nFuera">Cancelar</button></div>`;
+  if (pideSalir) return `<h2>Salir de ${c}</h2><p>${nube.faltan || nube.fase !== 'al-dia' ? 'Puede haber cambios que aún no se han subido. Si quitas los libros de aquí ahora, esos cambios se perderán.' : 'Tus libros seguirán en tu cuenta. ¿Los dejo también en este navegador?'}</p><div class="cambio"><button class="boton" id="nFuera">Dejarlos aquí</button><button class="boton" id="nQuita">Quitarlos de este navegador</button><button class="boton" id="nNo">No salir</button></div>`;
+  return `<h2>En todos tus dispositivos</h2><p>Conectada con ${c}. <span role="status">${nube.fase === 'al-dia' ? 'Todo está al día.' : (dicho[nube.fase] || '') + (nube.fase === 'sincronizando' ? nube.faltan ? `. ${nube.faltan === 1 ? 'Falta un cambio' : `Faltan ${nube.faltan} cambios`} por subir.` : '.' : '')}</span></p><div class="cambio"><button class="boton" id="nAhora">Sincronizar ahora</button><button class="boton" id="nSale">Salir</button></div>`;
+}
+async function tocaNube(id) {
+  const repinta = () => { const z = $('zonaNube'); if (z) z.innerHTML = zonaNube(); };
+  if (id === 'nEntra') { const e = await nube.entrar(); if ($('nError')) $('nError').textContent = e; } if (id === 'nAhora') nube.ahora(); if (id === 'nSale') { pideSalir = true; repinta(); $('nNo')?.focus(); } if (id === 'nNo') { pideSalir = false; repinta(); }
+  if (id === 'nSuma' || id === 'nCambia') await nube.cambia(id === 'nSuma'); if (id === 'nFuera' || id === 'nQuita') { pideSalir = false; await nube.salir(id === 'nQuita'); }
+}
 $('nuevo').onclick = () => edita();
 // Con la ficha abierta, pegar o soltar una imagen la pone de portada, lista para encuadrar
 const imagenDe = d => [...(d?.files || [])].some(f => f.type.startsWith('image/'));
@@ -316,15 +335,15 @@ function luz(v) { raiz.dataset.luz = v; pulsa($('luz'), v); escena?.luz(v); }
 $('luz').onclick = e => e.target.dataset.v && luz(e.target.dataset.v);
 const h = new Date().getHours(), luzHora = h >= 7 && h < 16 ? 'manana' : h >= 16 && h < 20 ? 'tarde' : 'noche';
 function pintaLista(ids) {
-  $('lista').innerHTML = `<div>${$('muestra').textContent ? `<p class="ayuda" id="avisoLista">${$('muestra').textContent}</p>` : ''}` + ORDENES[orden].agrupa(LIBROS).map(g => { const ls = g.libros.filter(l => !ids || ids.has(l.id)); return ls.length ? `<h2>${esc(g.nombre)}</h2>` + ls.map(l => `<button class="fila" data-id="${l.id}" ><img src="${urlPortada(l)}" alt="" width="76" height="110" loading="lazy"><span><b>${esc(l.titulo)}</b><span>${esc(l.autor)}</span></span><em>${esc(l.frases[0]?.texto || '')}</em></button>`).join('') : ''; }).join('') + (ids ? '' : pieLista()) + '</div>';
+  $('lista').innerHTML = `<div>${$('muestra').textContent ? `<p class="ayuda" id="avisoLista">${$('muestra').textContent}</p>` : ''}${nube.hay && !nube.correo && !almacen.libros.size && !ids ? '<button class="boton" id="nIr">Ya tengo una biblioteca</button>' : ''}` + ORDENES[orden].agrupa(LIBROS).map(g => { const ls = g.libros.filter(l => !ids || ids.has(l.id)); return ls.length ? `<h2>${esc(g.nombre)}</h2>` + ls.map(l => `<button class="fila" data-id="${l.id}" ><img src="${urlPortada(l)}" alt="" width="76" height="110" loading="lazy"><span><b>${esc(l.titulo)}</b><span>${esc(l.autor)}</span></span><em>${esc(l.frases[0]?.texto || '')}</em></button>`).join('') : ''; }).join('') + (ids ? '' : pieLista()) + '</div>';
 }
 function pieLista() {
   const m = [...almacen.libros.values()], n = m.reduce((s, l) => s + l.frases.length, 0);
-  return `<footer class="pieLista">${vacia() ? '<p>Tu biblioteca está vacía. Añade un libro o recupera una copia.</p>' : ''}<h2>Copia de seguridad</h2><p>${m.length ? `Guarda en un archivo ${m.length === 1 ? 'tu libro' : `tus ${m.length} libros`}, ${n === 1 ? 'su frase' : n ? `sus ${n} frases` : 'sus notas'} y las portadas que hayas subido.` : 'Cuando tengas libros podrás guardarlos en un archivo. Si ya tienes una copia, recupérala aquí.'}</p><div class="cambio">${m.length ? '<button class="boton" id="guardaCopia">Guardar una copia</button>' : ''}<label class="boton">Recuperar una copia<input id="traeCopia" class="oculto" type="file" accept=".json,application/json"></label><button class="boton" id="traeGoodreads">Traer de Goodreads</button></div></footer>`;
+  return `<footer class="pieLista">${vacia() ? '<p>Tu biblioteca está vacía. Añade un libro o recupera una copia.</p>' : ''}${nube.hay ? `<section id="zonaNube">${zonaNube()}</section>` : ''}<h2>Copia de seguridad</h2><p>${m.length ? `Guarda en un archivo ${m.length === 1 ? 'tu libro' : `tus ${m.length} libros`}, ${n === 1 ? 'su frase' : n ? `sus ${n} frases` : 'sus notas'} y las portadas que hayas subido.` : 'Cuando tengas libros podrás guardarlos en un archivo. Si ya tienes una copia, recupérala aquí.'}</p><div class="cambio">${m.length ? '<button class="boton" id="guardaCopia">Guardar una copia</button>' : ''}<label class="boton">Recuperar una copia<input id="traeCopia" class="oculto" type="file" accept=".json,application/json"></label><button class="boton" id="traeGoodreads">Traer de Goodreads</button></div></footer>`;
 }
-function lista(si) { if (fichaAbierta) cerrarFicha(); listaVista = si; $('lista').hidden = !si; document.body.classList.toggle('conLista', si); $('verLista').textContent = si ? 'Ver la estantería' : 'Ver como lista'; $('verLista').setAttribute('aria-pressed', si); $('pieFrase').hidden = si; if (si) pintaLista(); }
+function lista(si) { if (fichaAbierta) cerrarFicha(); listaVista = si; $('lista').hidden = !si; document.body.classList.toggle('conLista', si); $('verLista').textContent = si ? 'Ver la estantería' : 'Ver como lista'; $('verLista').setAttribute('aria-pressed', si); $('pieFrase').hidden = si; if (si) { nube.prepara(); pintaLista(); } }
 $('verLista').onclick = () => { if (escena && !sinGuardar()) lista(!listaVista); };
-$('lista').onclick = e => { const b = e.target.closest('[data-id]'); if (b) abrir(b.dataset.id); if (e.target.id === 'guardaCopia') exportar(); if (e.target.id === 'traeGoodreads') trae(); };
+$('lista').onclick = e => { const b = e.target.closest('[data-id]'); if (b) abrir(b.dataset.id); if (e.target.id === 'guardaCopia') exportar(); if (e.target.id === 'traeGoodreads') trae(); if (e.target.id === 'nIr') { $('zonaNube').scrollIntoView({ block: 'center' }); $('nEntra')?.focus({ preventScroll: true }); } if (e.target.closest('#zonaNube') && e.target.id) tocaNube(e.target.id); };
 $('lista').onchange = e => { if (e.target.id === 'traeCopia' && e.target.files[0]) { importar(e.target.files[0]); e.target.value = ''; } };
 
 // ---------- copia de seguridad ----------
@@ -365,8 +384,8 @@ function actualiza() {
   recordar();
 }
 function estado() {
-  const dias = almacen.ajustes.copia ? (Date.now() - Date.parse(almacen.ajustes.copia)) / 864e5 : 99, sinCopia = almacen.libros.size > 4 && dias > 30;
-  const t = almacen.modo === 'error' ? 'Este navegador no deja guardar datos. Prueba fuera del modo privado.' : almacen.modo === 'cargando' ? '' : cola.activa ? `Buscando portadas, ${Math.min(cola.hechas, cola.total)} de ${cola.total}` : cola.sinRed ? 'Faltan portadas. Seguiré buscándolas cuando haya conexión.' : conEjemplos() ? 'Libros de ejemplo. Añade el primero y la estantería será tuya.' : sinCopia ? 'Tus libros están solo en este navegador. Guarda una copia desde la lista.' : '';
+  const dias = almacen.ajustes.copia ? (Date.now() - Date.parse(almacen.ajustes.copia)) / 864e5 : 99, conNube = nube.hay && nube.correo, sinCopia = almacen.libros.size > 4 && dias > 30 && !conNube;
+  const t = almacen.modo === 'error' ? 'Este navegador no deja guardar datos. Prueba fuera del modo privado.' : almacen.modo === 'cargando' ? '' : cola.activa ? `Buscando portadas, ${Math.min(cola.hechas, cola.total)} de ${cola.total}` : cola.sinRed ? 'Faltan portadas. Seguiré buscándolas cuando haya conexión.' : conEjemplos() ? 'Libros de ejemplo. Añade el primero y la estantería será tuya.' : nube.fase === 'sin-permiso' ? 'La cuenta con la que has entrado no tiene permiso para sincronizar.' : nube.fase === 'otra' ? 'Has entrado con otra cuenta. Elige en la lista qué hacer con estos libros.' : sinCopia ? `Tus libros están solo en este navegador. ${nube.hay ? 'Entra con tu cuenta o guarda' : 'Guarda'} una copia desde la lista.` : '';
   if ($('muestra').textContent !== t) { $('muestra').textContent = t; const al = $('avisoLista'); if (al) al.textContent = t; if (almacen.modo === 'error') avisa(t, true); }
 }
 
@@ -404,12 +423,12 @@ try {
   const conFoto = LIBROS.filter(claveFoto); if (conFoto.length <= 24) await Promise.race([Promise.all(conFoto.map(asegura)), espera(900)]); // en bibliotecas pequeñas, las fotos ya entran puestas
   for (let i = 6; i < LIBROS.length; i += 6) { escena.sincroniza(LIBROS.slice(0, i)); await espera(0); } // a trozos: la página responde mientras se montan
   enMarcha = true; escena.sincroniza(LIBROS); for (const l of LIBROS) if (originalDe(l)) puestas.set(l.id, claveRecorte(l)); luz(luzHora); ordenar(orden, true); recordar(); escena.tapada = () => listaVista || fichaAbierta; await escena.preparar(); document.body.classList.add('entrando'); escena.arrancar(); // sin gastar gráfica cuando no se ve
-  Promise.race([escena.entrado, espera(9000)]).then(async () => { entrando = false; document.body.classList.remove('entrando'); await escena.preparaLectura().catch(() => { }); cargaFotos(); almacen.listo.then(() => cola.corre()); }); // lo demás, cuando los libros ya están en su sitio
+  Promise.race([escena.entrado, espera(9000)]).then(async () => { entrando = false; document.body.classList.remove('entrando'); await escena.preparaLectura().catch(() => { }); cargaFotos(); nube.arranca(); almacen.listo.then(() => cola.corre()); }); // lo demás, cuando los libros ya están en su sitio
   $('bSube').onclick = () => escena.baldas(Math.ceil(balda - 0.05) - 1); $('bBaja').onclick = () => escena.baldas(Math.floor(balda + 0.05) + 1); document.body.classList.add('listo');
   const pf = $('pieFrase').style;
   const sigueEtiquetas = () => { requestAnimationFrame(sigueEtiquetas); const e = escena.etiqueta, p = escena.pieFrase; if (e) et.style.transform = `translate(${Math.round(Math.min(innerWidth - et.offsetWidth - 8, Math.max(8, e.x - et.offsetWidth / 2)))}px,${Math.round(e.y - et.offsetHeight - 8)}px)`; if (p) { pf.transform = `translate(${p.x}px,${p.y}px)`; pf.opacity = p.o; } };
   sigueEtiquetas();
   window.repisa = { abrir, cerrar, ordenar, luz, pasar };
 } catch (err) { // sin WebGL: la biblioteca sigue siendo usable como lista
-  console.error(err); enMarcha = true; entrando = false; cargaFotos(); almacen.listo.then(() => cola.corre()); luz(luzHora); ordenar(orden, true); document.body.classList.add('listo'); lista(true); $('verLista').hidden = true;
+  console.error(err); enMarcha = true; entrando = false; cargaFotos(); nube.arranca(); almacen.listo.then(() => cola.corre()); luz(luzHora); ordenar(orden, true); document.body.classList.add('listo'); lista(true); $('verLista').hidden = true;
 }

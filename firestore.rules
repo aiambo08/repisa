@@ -1,0 +1,13 @@
+rules_version = '2';
+// Cada persona solo lee y escribe lo suyo, y solo las cuentas de esta lista pueden usar la biblioteca.
+// Cambia el correo aquí, en la consola de Firebase; no hace falta que aparezca en el repositorio.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /usuarios/{uid}/{tipo}/{id} {
+      allow read, write: if request.auth != null && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['TU-CORREO@gmail.com']
+        && tipo in ['libros', 'fotos', 'otros'];
+    }
+  }
+}

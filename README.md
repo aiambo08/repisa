@@ -4,6 +4,7 @@ Una biblioteca personal en 3D para guardar los libros que lees y lo que te lleva
 
 - Es una página estática, sin compilación. Para probarla en local: `python3 -m http.server` y abre `http://localhost:8000`.
 - Los libros, las notas y las fotos se guardan solo en el navegador de quien la usa (IndexedDB).
+- Sincronización opcional entre dispositivos con Firebase (`nube.js`): se activa al rellenar `nube-config.js` y publicar las reglas de `firestore.rules`. Sin eso, todo funciona solo en el navegador.
 - Los datos y las portadas de los libros vienen de [Open Library](https://openlibrary.org). Solo se le envía el texto de cada búsqueda, el título y autor o el ISBN.
 - Las letras se sirven desde la propia web, en `letras`, con sus licencias OFL.
 - El 3D usa [three.js](https://threejs.org), incluido en `vendor` con su licencia MIT.
