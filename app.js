@@ -401,8 +401,9 @@ try {
     onAbierto: (id, r, solo) => { if (id !== abierto) return; encaja(r); if (!solo) { muestra(true); if (!document.activeElement?.closest('#lectura')) $('cerrar').focus({ preventScroll: true, focusVisible: false }); } },
     onCerrando: alCerrar,
   });
+  const conFoto = LIBROS.filter(claveFoto); if (conFoto.length <= 24) await Promise.race([Promise.all(conFoto.map(asegura)), espera(900)]); // en bibliotecas pequeñas, las fotos ya entran puestas
   for (let i = 6; i < LIBROS.length; i += 6) { escena.sincroniza(LIBROS.slice(0, i)); await espera(0); } // a trozos: la página responde mientras se montan
-  enMarcha = true; escena.sincroniza(LIBROS); luz(luzHora); ordenar(orden, true); recordar(); escena.tapada = () => listaVista || fichaAbierta; await escena.preparar(); escena.arrancar(); // sin gastar gráfica cuando no se ve
+  enMarcha = true; escena.sincroniza(LIBROS); for (const l of LIBROS) if (originalDe(l)) puestas.set(l.id, claveRecorte(l)); luz(luzHora); ordenar(orden, true); recordar(); escena.tapada = () => listaVista || fichaAbierta; await escena.preparar(); escena.arrancar(); // sin gastar gráfica cuando no se ve
   Promise.race([escena.entrado, espera(9000)]).then(async () => { entrando = false; await escena.preparaLectura().catch(() => { }); cargaFotos(); almacen.listo.then(() => cola.corre()); }); // lo demás, cuando los libros ya están en su sitio
   $('bSube').onclick = () => escena.baldas(Math.ceil(balda - 0.05) - 1); $('bBaja').onclick = () => escena.baldas(Math.floor(balda + 0.05) + 1); document.body.classList.add('listo');
   const pf = $('pieFrase').style;

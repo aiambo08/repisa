@@ -194,7 +194,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   }
 
   // ---------- encuadre ----------
-  const cuadro = { dist: 20, cx: 0, cy: 3, ancho: 1, alto: 1 }; let W = 1, H = 1, dpr = 1, calidad = 1, real = 1, sombraCada = 1, nSombra = 0;
+  const cuadro = { dist: 20, cx: 0, cy: 3, ancho: 1, alto: 1 }; let W = 1, H = 1, dpr = 1, calidad = 1, real = 1, sombra = 2048;
   const tanV = Math.tan(FOV * Math.PI / 360), base = new THREE.Vector3(), mira = new THREE.Vector3(), rat = { x: 0, y: 0, sx: 0, sy: 0 };
   const mkRT = (w, h, s) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: s });
   let rt = null, b1 = null, b2 = null;
@@ -276,14 +276,15 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     fmat.color.copy(luzA.tinta); fmat.emissive.copy(luzA.tinta); fmat.emissiveIntensity = lum.brillo; mFin.uniforms.velo.value.copy(luzA.velo); }
 
   // Si va lento, prueba un ahorro cada vez y lo deshace si no ha servido (la lentitud puede no venir de la gráfica).
-  const AHORROS = [() => { calidad = 0.75; return () => { calidad = 1; }; }, () => { sombraCada = 2; return () => { sombraCada = 1; }; }, () => { const c = calidad; calidad = 0.6; return () => { calidad = c; }; }];
+  function ponSombra(n) { if (n === sombra) return; sombra = n; const s = sol.shadow; s.map?.dispose(); s.mapPass?.dispose(); s.map = s.mapPass = null; s.mapSize.set(n, n); s.radius = 7 * n / 2048; remueve(); }
+  const AHORROS = [() => { calidad = 0.75; return () => { calidad = 1; }; }, () => { ponSombra(1024); return () => ponSombra(2048); }, () => { const c = calidad; calidad = 0.6; return () => { calidad = c; }; }];
   const LLAVE = 'repisa.calidad'; let recordada = null; try { recordada = JSON.parse(localStorage[LLAVE] || 'null'); } catch { } // lo que ya se aprendió en este equipo vale para la próxima visita, durante una semana
-  const recuerda = () => { try { localStorage[LLAVE] = JSON.stringify({ calidad, sombraCada, paso, dia: Date.now() }); } catch { } };
+  const recuerda = () => { try { localStorage[LLAVE] = JSON.stringify({ calidad, sombra, paso, dia: Date.now() }); } catch { } };
   let paso = 0, deshacer = null, previo = 0, suma = 0, n = 0;
   function vigila(d) {
     if (window.__sinAjuste || entrada < 1 || T < 3 || d > 0.25) { suma = n = 0; return; } suma += d; if (++n < 20 || suma < 1.5) return; const media = suma / n; suma = n = 0;
     if (deshacer) { if (media > previo * 0.88) { deshacer(); medir(); } deshacer = null; recuerda(); }
-    else if (media > 0.0285 && paso < AHORROS.length) { previo = media; const antes = dpr, c = sombraCada; deshacer = AHORROS[paso++](); medir(); if (dpr === antes && c === sombraCada) { deshacer(); deshacer = null; } }
+    else if (media > 0.0285 && paso < AHORROS.length) { previo = media; const antes = dpr, c = sombra; deshacer = AHORROS[paso++](); medir(); if (dpr === antes && c === sombra) { deshacer(); deshacer = null; } }
   }
   function cuadroA(ms) {
     if (t0 == null) { t0 = ms; suma = n = 0; } const crudo = (ms - t0) / 1000, dt = Math.min(0.05, crudo); t0 = ms; T += dt;
@@ -331,9 +332,9 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   const ver = (b, si) => { for (const m of b.mats) { m.colorWrite = si; m.depthWrite = si; } };
   function dibujar(blur) {
     const h = LS.filter(b => b.p > 0);
-    // Las sombras solo se recalculan cuando algo se mueve; durante la entrada, un fotograma sí y otro no
+    // Las sombras solo se recalculan cuando algo se mueve, y entonces en todos los fotogramas: una sombra atrasada mancha los libros
     if (seMueve()) quieta = 0; else quieta++;
-    R.shadowMap.autoUpdate = quieta < 3 && nSombra++ % (entrada < 1 ? 2 : sombraCada) === 0 || quieta === 3;
+    R.shadowMap.autoUpdate = quieta < 4;
     if (!h.length) { R.setRenderTarget(null); R.clear(); R.render(escena, cam); return; }
     // 1: el fondo sin los libros abiertos (pero con su sombra); 2: los libros encima, nítidos
     h.forEach(b => ver(b, false)); R.setRenderTarget(rt); R.clear(); R.render(escena, cam); h.forEach(b => ver(b, true));
@@ -362,7 +363,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     luz(n) { luz = n; if (calma || T === 0) pasoLuz(0, true); },
     mover, focoId: () => foco?.d.id, rects: () => activo && rects(activo), medir,
   };
-  if (recordada && Date.now() - recordada.dia < 6048e5) { calidad = [1, 0.75, 0.6].includes(recordada.calidad) ? recordada.calidad : 1; sombraCada = recordada.sombraCada === 2 ? 2 : 1; paso = Math.min(3, Math.max(0, recordada.paso | 0)); }
+  if (recordada && Date.now() - recordada.dia < 6048e5) { calidad = [1, 0.75, 0.6].includes(recordada.calidad) ? recordada.calidad : 1; ponSombra(recordada.sombra === 1024 ? 1024 : 2048); paso = Math.min(3, Math.max(0, recordada.paso | 0)); }
   medir(); new ResizeObserver(() => { if (canvas.clientWidth === W && canvas.clientHeight === H) return; medir(); if (activo?.listo) onAbierto(activo.d.id, rects(activo), true); }).observe(canvas);
   // Antes de enseñar nada: materiales compilados y texturas ya en la gráfica, a trozos para no bloquear la página
   const respira = () => new Promise(r => setTimeout(r)), tope2 = ms => new Promise(r => setTimeout(r, ms));
