@@ -8,3 +8,5 @@ Una biblioteca personal en 3D para guardar los libros que lees y lo que te lleva
 - Los datos y las portadas de los libros vienen de [Open Library](https://openlibrary.org). Solo se le envía el texto de cada búsqueda, el título y autor o el ISBN.
 - Las letras se sirven desde la propia web, en `letras`, con sus licencias OFL.
 - El 3D usa [three.js](https://threejs.org), incluido en `vendor` con su licencia MIT.
+- Los libros de ejemplo son clásicos en español de dominio público, con cubiertas dibujadas para esta web. Desaparecen al añadir el primer libro propio.
+- En cada balda hay como mucho un libro de cara. Cambia cada día y se puede quitar desde el menú.

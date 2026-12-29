@@ -4,6 +4,7 @@ import { MUESTRA, CATS } from './datos.js';
 import { local, limpio, semilla, porque, media, ESTADOS } from './almacen.js';
 import * as catalogo from './catalogo.js';
 import { colorDe } from './colores.js';
+import { claveLibro } from './traer.js';
 
 const $ = i => document.getElementById(i);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -25,8 +26,8 @@ export function abrirEditor({ libro, base, categorias, almacen, originalDe, aLie
   const azar = h => { const c = Object.keys(COLORES), l = Object.keys(LETRAS), m = Object.keys(DIBUJOS); if (auto.color) { v.color = c[h % c.length]; v.tinta = TINTAS[v.color] || '#f3f1ea'; } if (auto.letra) v.letra = l[(h >>> 5) % 4]; if (auto.motivo) v.motivo = m[(h >>> 8) % m.length]; };
 
   d.innerHTML = `<form method="dialog" novalidate><header><h2 id="edT" tabindex="-1">${soloPortada ? 'Cambiar portada' : edita ? 'Editar libro' : 'Añadir un libro'}</h2>${edita || base ? '' : '<button type="button" id="edOtro">Buscar otro</button>'}<button type="button" id="edX" aria-label="Cerrar"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button></header>
-  <section id="edBuscar"><label for="bq">Título, autor o ISBN</label><input id="bq" type="search" maxlength="160" autocomplete="off" enterkeyhint="search"><p class="ayuda" id="bEstado" role="status">Escribe unas palabras y elige tu libro. La portada, el autor y las páginas se rellenan solos.</p><div id="bRes"></div>
-    <div class="bPie"><button type="button" id="bMano">Añadirlo a mano</button><button type="button" id="bTraer">Traer mi biblioteca de Goodreads</button></div></section>
+  <section id="edBuscar"><label for="bq">Título, autor o ISBN</label><input id="bq" type="search" maxlength="160" autocomplete="off" enterkeyhint="search"><p class="ayuda" id="bEstado" role="status">Escribe unas palabras y toca tu libro para colocarlo en la estantería.</p>${primero ? '<p class="ayuda">Con tu primer libro, los de ejemplo desaparecen.</p>' : ''}<div class="grupo" id="bEstados" role="group" aria-label="Añadirlo como">${['leido', 'leyendo', 'quiero'].map(k => `<button type="button" data-como="${k}" aria-pressed="${k === 'leido'}">${ESTADOS[k]}</button>`).join('')}</div><div id="bRes"></div>
+    <div class="bPie"><button type="button" id="bMano">Añadirlo a mano</button><button type="button" id="bTraer">Traer mi biblioteca de Goodreads</button></div><p class="ayuda creditos">Datos y portadas de <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>.</p></section>
   <div class="edCuerpo"><div class="edVista"><div class="edLibro"><canvas id="edLomo"></canvas><canvas id="edCara" role="img" aria-label="Vista previa de la cubierta"></canvas></div>
     <div id="edAjuste" hidden><p class="ayuda">Arrastra la foto para colocarla.</p><label for="eZoom">Tamaño</label><input id="eZoom" type="range" min="0" max="100" step="0.5"><div class="cambio"><button type="button" id="edLlena">Rellenar</button><button type="button" id="edEntera">Foto entera</button></div></div>
     <div id="edFotos"><div class="cambio"><label class="boton"><span id="edFotoT">Usar una foto</span><input id="eFoto" class="oculto" type="file" accept="image/*"></label><button type="button" id="edSinFoto">Quitar la foto</button></div>
@@ -95,7 +96,7 @@ export function abrirEditor({ libro, base, categorias, almacen, originalDe, aLie
   const dibujada = l => { const h = semilla(l.titulo.trim().toLowerCase()), color = Object.keys(COLORES)[h % 20]; return portada({ ...l, color, tinta: TINTAS[color] || '#f3f1ea', letra: Object.keys(LETRAS)[(h >>> 5) % 4], motivo: Object.keys(DIBUJOS)[(h >>> 8) % Object.keys(DIBUJOS).length] }, 0.69, 1, 320).toDataURL('image/jpeg', 0.85); };
   const diBusca = t => { $('bEstado').textContent = t; };
   async function buscarLibros() {
-    const q = $('bq').value.trim(); busca?.abort(); if (q.length < 3) { hallados = []; $('bRes').replaceChildren(); return diBusca('Escribe unas palabras y elige tu libro. La portada, el autor y las páginas se rellenan solos.'); }
+    const q = $('bq').value.trim(); busca?.abort(); if (q.length < 3) { hallados = []; $('bRes').replaceChildren(); return diBusca('Escribe unas palabras y toca tu libro para colocarlo en la estantería.'); }
     const mia = busca = new AbortController(); fin.signal.addEventListener('abort', () => mia.abort()); diBusca('Buscando'); $('bRes').classList.add('espera'); if (!hallados.length) $('bRes').innerHTML = '<span class="hueco"></span>'.repeat(4);
     try { const r = await catalogo.buscar(q, mia.signal); if (mia !== busca || !$('bRes')) return; hallados = r;
       $('bRes').innerHTML = r.map((l, i) => `<button type="button" class="bLibro" data-r="${i}"><span class="bCara"><img src="${l.cover ? catalogo.urlPortadaOL(l.cover) : dibujada(l)}" alt="" referrerpolicy="no-referrer"></span><b>${esc(l.titulo)}</b><span>${esc(l.autor || 'Autor desconocido')}</span></button>`).join('');
@@ -104,9 +105,13 @@ export function abrirEditor({ libro, base, categorias, almacen, originalDe, aLie
     if (mia === busca) $('bRes')?.classList.remove('espera');
   }
   const pasaA = b => { buscando = b; todo(); d.querySelector('.edCuerpo').scrollTop = 0; $(b ? 'bq' : 'eTitulo').focus(); };
-  function elige(l) {
-    $('eTitulo').value = l.titulo.slice(0, 160); $('eAutor').value = l.autor.slice(0, 120); $('ePags').value = l.pags || ''; $('eCat').value = catalogo.categoria(l.temas); v.isbn = l.isbn; v.obra = l.obra; v.cover = 0; foto = null; fotoNueva = false; colorMano = false; auto.color = auto.letra = auto.motivo = true; eds = []; turno++;
-    lee(); ponEds(l.cover ? [l] : []); pasaA(false); $('edT').focus({ focusVisible: false }); if (l.cover) usaCover(l.cover); masEds(l.obra); borrador();
+  // Un toque y a la balda: la portada llega después y los detalles se editan cuando se quiera
+  let como = 'leido';
+  async function coloca(l) {
+    if (ocupado) return; if ([...almacen.libros.values()].some(x => claveLibro(x) === claveLibro(l))) return diBusca(`Ya tienes ${l.titulo}. Si es otra edición, añádela a mano.`);
+    ocupado = true; const id = nuevoId(); Object.assign(auto, { color: true, letra: true, motivo: true }); azar(semilla(l.titulo.trim().toLowerCase()));
+    try { await alGuardar(limpio(id, { titulo: l.titulo.slice(0, 160), autor: l.autor.slice(0, 120), cat: catalogo.categoria(l.temas), pags: l.pags || 250, color: v.color, tinta: v.tinta, letra: v.letra, motivo: v.motivo, apunte: '', estado: como, leido: null, nota: 0, leyendo: como === 'leyendo' ? 0.001 : 0, isbn: l.isbn, pide: l.cover ? 'id:' + l.cover : '', portadaId: '', frases: [], creado: Date.now() }), null, null, true); d.close(); }
+    catch (x) { diBusca(porque(x)); } ocupado = false;
   }
   const estrella = $('eNota'); // medias estrellas: media por cada mitad pulsada, y repetir la misma la quita
   const valor = e => { const r = estrella.getBoundingClientRect(); return media(Math.max(0.5, Math.ceil((e.clientX - r.left) / r.width * 10) / 2)); }; let previa = null;
@@ -123,7 +128,7 @@ export function abrirEditor({ libro, base, categorias, almacen, originalDe, aLie
   d.onclick = async e => {
     if (e.target === d) return d.salir(); const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'edX') return d.salir();
-    if (b.dataset.r) return elige(hallados[b.dataset.r]);
+    if (b.dataset.r) return coloca(hallados[b.dataset.r]); if (b.dataset.como) { como = b.dataset.como; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return; }
     if (b.id === 'bMano') { if (!$('eTitulo').value) { $('eTitulo').value = catalogo.isbnDe($('bq').value) ? '' : $('bq').value.trim(); lee(); } return pasaA(false); }
     if (b.id === 'bTraer') { d.close(); return alImportar(); }
     if (b.id === 'edOtro') return pasaA(true);
@@ -143,7 +148,7 @@ export function abrirEditor({ libro, base, categorias, almacen, originalDe, aLie
     if (b.type === 'button') { todo(); borrador(); }
   };
   d.onsubmit = async e => {
-    e.preventDefault(); if (buscando) { clearTimeout(reloj); return hallados.length && !$('bRes').classList.contains('espera') ? elige(hallados[0]) : buscarLibros(); } lee(); if (ocupado) return; if (!v.titulo.trim()) { $('edFalta').hidden = false; return $('eTitulo').focus(); }
+    e.preventDefault(); if (buscando) { clearTimeout(reloj); return hallados.length && !$('bRes').classList.contains('espera') ? d.querySelector('.bLibro').focus() : buscarLibros(); } lee(); if (ocupado) return; if (!v.titulo.trim()) { $('edFalta').hidden = false; return $('eTitulo').focus(); }
     if (libro?.ejemplo) { alEjemplo(libro, foto && recorta(foto, enc, libro.color)); return d.close(); }
     ocupado = true; error(''); $('edGuarda').disabled = true; $('edGuarda').textContent = 'Guardando'; const id = libro?.id || nuevoId(), pags = +v.pags || 250;
     try {

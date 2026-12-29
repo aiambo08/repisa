@@ -12,7 +12,7 @@ const sale = t => 1 - (1 - t) ** 3;
 const io = t => t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
 const rebote = t => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 const sigue = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
-const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
 const LUCES = {
   manana: { sol: '#fffaf2', solI: 3.5, cielo: '#ffffff', suelo: '#f5f3f1', amb: 2.05, lampara: 0, velo: '#ffffff', tinta: '#17171b', brillo: 0, pos: [-10, 8.5, 17] },
@@ -20,7 +20,7 @@ const LUCES = {
   noche: { sol: '#7f9bd8', solI: 0.75, cielo: '#4a5a88', suelo: '#2b2a35', amb: 0.62, lampara: 1, velo: '#11131d', tinta: '#fff0d8', brillo: 0.85, pos: [-9, 10, 16] },
 };
 
-export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onElegir, onAbierto, onCerrando, onBaldas }) {
+export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onElegir, onAbierto, onCerrando, onBaldas, onDeslizar }) {
   const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   R.toneMapping = THREE.NeutralToneMapping; R.toneMappingExposure = 1;
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.VSMShadowMap; R.autoClear = false;
@@ -78,7 +78,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   const seps = [], uSeps = []; let N = 0, arq = null;
   const sep = () => { const s = { m: pieza(0.09, E.H, E.W, 0, mueble), x: E.W / 2, tx: E.W / 2, k: 0, tk: 0, f: 0 }; seps.push(s); return s; };
   function construir(n) { // baldas, laterales y fondos para n filas
-    if (n === N) return; N = n; canvas.style.touchAction = n > 2 ? 'none' : '';
+    if (n === N) return; N = n; canvas.style.touchAction = n > 2 ? 'none' : 'pan-y pinch-zoom';
     if (arq) { arq.traverse(o => { o.geometry?.dispose(); if (o.material && o.material !== laca) o.material.dispose(); }); mueble.remove(arq); }
     arq = new THREE.Group(); mueble.add(arq); uSeps.length = 0; const abajo = yFila(n - 1) - E.T, alto = ALTO - abajo, medio = (ALTO + abajo) / 2; base0.position.y = abajo;
     const som = new THREE.Mesh(new THREE.PlaneGeometry(E.W * 512 / 388, alto * 320 / 214), new THREE.MeshBasicMaterial({ map: sombraT, transparent: true, depthWrite: false })); som.position.set(0, medio - 0.25, 0.006); arq.add(som);
@@ -142,7 +142,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   function nuevo(d) {
     const b = new Libro(d, tx, PX); Object.assign(b, { p: 0, dir: 0, flota: 0, asoma: 0, yesoT: 0, de: null, a: null, vuelo: 1, retraso: 0, entra: 1, hojasP: null });
     // b.golpe no se dibuja: solo recibe el ratón
-    b.actual = () => { const t = b.vuelo >= 1 || !b.de ? 1 : io(b.vuelo), d = b.de || b.a; return { x: d.x + (b.a.x - d.x) * t, y: d.y + (b.a.y - d.y) * t, z: d.z + (b.a.z - d.z) * t, rz: d.rz + (b.a.rz - d.rz) * t }; };
+    b.actual = () => { const t = b.vuelo >= 1 || !b.de ? 1 : io(b.vuelo), d = b.de || b.a; return { x: d.x + (b.a.x - d.x) * t, y: d.y + (b.a.y - d.y) * t, z: d.z + (b.a.z - d.z) * t, rz: d.rz + (b.a.rz - d.rz) * t, g: d.g + (b.a.g - d.g) * t, rx: d.rx + (b.a.rx - d.rx) * t }; };
     b.g.updateMatrixWorld = function (f) { if (this.visible) THREE.Group.prototype.updateMatrixWorld.call(this, f); }; // los que no se ven no gastan
     sala.add(b.g); LS.push(b); porId[d.id] = b; return b;
   }
@@ -152,7 +152,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     for (const b of [...LS]) if (!ids.has(b.d.id)) { if (activo === b) api.cerrar(); quita(b); }
     for (const d of libros) { const b = porId[d.id];
       if (!b) { nuevo(d).entra = calma || !arrancada ? 1 : -0.1; continue; }
-      if (aspecto(b.d) !== aspecto(d) && b !== activo) { const { a, de, vuelo } = b; quita(b); Object.assign(nuevo(d), { a, de, vuelo }); continue; }
+      if (aspecto(b.d) !== aspecto(d) && b !== activo) { const { a, de, vuelo } = b; quita(b); Object.assign(nuevo(d), { a, de, vuelo, deCara: b.deCara }); continue; }
       const f = b.d.frases.length !== d.frases.length; b.d = d; if (f) { const a = b.alfa; b.marcas(); b.abrir(a); } }
   }
 
@@ -161,32 +161,47 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   const rotulo = (texto, x, f) => { const [c, q] = lienzo(768, 64); q.font = F.archivo(44, 600); q.fillStyle = '#26262b'; q.textBaseline = 'middle'; q.fillText(texto, 2, 34);
     const t = new THREE.CanvasTexture(c); t.anisotropy = aniso; t.colorSpace = THREE.SRGBColorSpace; const h = 0.27; const m = new THREE.Mesh(new THREE.PlaneGeometry(h * 12, h), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0, depthWrite: false }));
     m.position.set(x + h * 6, yFila(f) - E.T / 2 - 0.004, E.D + 0.018); mueble.add(m); rotulos.push({ m, t: 1 }); };
-  const ancho = b => b.S + 0.022, total = gs => gs.reduce((s, x) => s + x.libros.reduce((q, l) => q + ancho(porId[l.id]), 0) + 0.3, 0);
+  // Un libro por balda se gira y enseña la portada, como en el escaparate de una librería. Los demás siguen de lomo.
+  const MARGEN = 0.2, GIRO = Math.PI / 2 + 0.13, HUECO_CARA = 1.78; let caras = true, puntos = () => 0;
+  const ancho = b => b.deCara ? b.w + MARGEN * 2 : b.S + 0.022, total = gs => gs.reduce((s, x) => s + x.libros.reduce((q, l) => q + ancho(porId[l.id]), 0) + 0.3, 0);
   function repartir(grupos) {
     let corte = 1, mejor = 1e9; for (let i = 1; i <= grupos.length; i++) { const d = Math.max(total(grupos.slice(0, i)), total(grupos.slice(i))); if (d < mejor) { mejor = d; corte = i; } }
+    const ANCHO = caras ? E.W - HUECO_CARA : E.W; // con más baldas, cada una guarda sitio para su portada
     if (mejor <= E.W - 0.1 || !grupos.length) return [grupos.slice(0, corte), grupos.slice(corte)]; // caben equilibrados en dos baldas
-    const filas = [[]]; let libre = E.W;
+    const filas = [[]]; let libre = ANCHO;
     for (const g of grupos) { let ls = g.libros; while (ls.length) { const fila = filas.at(-1), t = total([{ libros: ls }]);
       if (t <= libre && fila.length < 6) { fila.push({ nombre: g.nombre, libros: ls }); libre -= t; break; }
-      if (fila.length < 6 && (libre > E.W * 0.38 || !fila.length)) { let k = 0, q = 0.3; while (k < ls.length && q + ancho(porId[ls[k].id]) <= libre) q += ancho(porId[ls[k++].id]); k = Math.max(k, fila.length ? 0 : 1); if (k > 1 || !fila.length) { fila.push({ nombre: g.nombre, libros: ls.slice(0, k) }); ls = ls.slice(k); } }
-      if (ls.length) { filas.push([]); libre = E.W; } } }
+      if (fila.length < 6 && (libre > ANCHO * 0.38 || !fila.length)) { let k = 0, q = 0.3; while (k < ls.length && q + ancho(porId[ls[k].id]) <= libre) q += ancho(porId[ls[k++].id]); k = Math.max(k, fila.length ? 0 : 1); if (k > 1 || !fila.length) { fila.push({ nombre: g.nombre, libros: ls.slice(0, k) }); ls = ls.slice(k); } }
+      if (ls.length) { filas.push([]); libre = ANCHO; } } }
     while (filas.length < 2) filas.push([]); return filas;
   }
+  function destino(b, n, f, alInstante) { const igual = b.a && Math.abs(b.a.x - n.x) < 0.02 && b.a.f === f && b.a.g === n.g;
+    b.de = b.a && !alInstante && !igual ? { ...b.actual() } : null; b.a = n; b.vuelo = b.de ? 0 : 1; b.retraso = (n.x + E.W / 2) / E.W * 0.35 + Math.min(f, 4) * 0.08; }
+  function elegirCaras(filas) { // la de más puntos de cada balda, si cabe. Va al final, al principio o en medio de su grupo según la balda, para que no formen columna
+    if (!caras) return filas;
+    return filas.map((gs, f) => { const todos = gs.flatMap(g => g.libros); if (!todos.length) return gs;
+      const l = [...todos].sort((a, b) => puntos(b) - puntos(a))[0], b = porId[l.id]; if (total(gs) - ancho(b) + b.w + MARGEN * 2 > E.W - 0.06) return gs;
+      b.deCara = true; return gs.map(g => { if (!g.libros.includes(l)) return g; const r = g.libros.filter(x => x !== l);
+        r.splice([r.length, 0, Math.floor(r.length * 0.45)][f % 3], 0, l); return { ...g, libros: r }; }); });
+  }
   function colocar(grupos, alInstante) {
-    remueve();
-    const filas = repartir(grupos); construir(filas.length);
+    remueve(); for (const b of LS) b.deCara = false;
+    const filas = elegirCaras(repartir(grupos)); construir(filas.length);
     rotulos.forEach(r => r.t = 0); let ns = 0; const huecos = [];
     filas.forEach((gs, f) => {
       if (!gs.length) { huecos.push({ x: -E.W / 2, fin: 0, f, l: 5 }, { x: 0, fin: E.W / 2, f, l: 4.9 }); return; }
       const libre = Math.max(0, E.W - total(gs)) / gs.length; let x = -E.W / 2;
       gs.forEach((gr, gi) => {
         const x0 = x; x += 0.14; if (gr.nombre) rotulo(gr.nombre, x0 + 0.12, f);
-        gr.libros.forEach((l, i) => { const b = porId[l.id], ult = i === gr.libros.length - 1; let rz = 0, cx = x + b.S / 2, cy = b.h / 2;
-          if (ult && gr.libros.length > 2 && libre > 0.55) { // el último se apoya en su vecino
+        gr.libros.forEach((l, i) => { const b = porId[l.id], ult = i === gr.libros.length - 1 - (porId[gr.libros.at(-1).id].deCara ? 1 : 0); let rz = 0, cx = x + b.S / 2, cy = b.h / 2;
+          if (b.deCara) { // apoyado atrás y un poco de lado, para que se vea que es un libro y no una lámina
+            if (b.px < 512) { const c = portadaDe(b.d, 512); if (c.width > 64) b.cambiarPortada(c); }
+            const sitio = i ? Math.min(0.34, MARGEN + libre * 0.2) : 0.16; cx = x + sitio; x = cx + b.w + MARGEN;
+            const n = { x: cx, y: yFila(f) + b.h / 2 * Math.cos(0.1) + 0.012, z: 0.86, rz: 0, f, g: GIRO, rx: -0.1 }; return destino(b, n, f, alInstante); }
+          if (ult && i > 1 && libre > 0.55) { // el último se apoya en su vecino
             rz = 0.105; const hc = Math.min(porId[gr.libros[i - 1].id].h, b.h * Math.cos(rz)), xb = x + hc * Math.tan(rz) + 0.01;
             cx = xb + Math.cos(rz) * b.S / 2 - Math.sin(rz) * b.h / 2; cy = Math.sin(rz) * b.S / 2 + Math.cos(rz) * b.h / 2; x = xb + b.S; } else x += ancho(b);
-          const n = { x: cx, y: yFila(f) + cy + 0.004, z: E.D - 0.2 - ((i * 7919) % 5) * 0.012, rz, f }, igual = b.a && Math.abs(b.a.x - n.x) < 0.02 && b.a.f === f;
-          b.de = b.a && !alInstante && !igual ? { ...b.actual() } : null; b.a = n; b.vuelo = b.de ? 0 : 1; b.retraso = (cx + E.W / 2) / E.W * 0.35 + Math.min(f, 4) * 0.08; });
+          const n = { x: cx, y: yFila(f) + cy + 0.004, z: E.D - 0.2 - ((i * 7919) % 5) * 0.012, rz, f, g: Math.PI, rx: 0 }; destino(b, n, f, alInstante); });
         const fin = x0 + total([gr]) + libre; huecos.push({ x, fin, f, l: fin - x }); x = fin;
         if (gi < gs.length - 1) { const s = seps[ns++] || (ns = seps.length + 1, sep()); if (s.k < 0.05) { s.x = fin; s.f = f; } s.tx = fin; s.tk = 1; s.nf = f; } }); });
     for (let i = ns; i < seps.length; i++) seps[i].tk = 0;
@@ -204,12 +219,13 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; real = devicePixelRatio || 1; dpr = llegando ? Math.min(real, dprEntrada) : Math.max(Math.min(real, 1.25), Math.min(real, 2) * calidad); // mientras entran los libros, menos píxeles; quieta, nunca por debajo de la nitidez de la pantalla normal
     R.setPixelRatio(dpr); R.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
     const ap = W / H, ancho = ap > 1.3; let bw = 12.6, bh = 14;
-    if (ancho) { mueble.position.x = 3.05; frase.position.x = -5.9; bw = 18.2; bh = 9.7; cuadro.cx = 0; cuadro.cy = 2.95; }
+    if (ancho) { mueble.position.x = 3.05; fraseX = -5.9; bw = 18.2; bh = 9.7; cuadro.cx = 0; cuadro.cy = 2.95; }
     else mueble.position.x = 0;
     cuadro.ancha = ancho; frase.scale.setScalar(ancho ? 1 : 0.82); cuadro.dist = Math.max(bh, bw / ap) / (2 * tanV) + E.D;
     if (!ancho) { // en vertical, la frase va encima y se reserva sitio para las barras
-      const s = 0.82, arriba = 132, abajo = 84, bot = 56, alto = ALTO + 5 * s + 0.5, u = Math.min(W / 12.6, (H - arriba - abajo - bot) / alto);
-      cuadro.u = u; cuadro.cx = 0; cuadro.cy = (ALTO + 5 * s + bot / u - 0.5) / 2 + (arriba - abajo) / 2 / u; cuadro.dist = H / u / (2 * tanV) + E.D; frase.position.x = -E.W / 2 + 2.56 * s; }
+      const arriba = 78, abajo = 92, bot = 44, libre = H - arriba - abajo - bot, s = Math.min(1.7, Math.max(0.82, (libre / (W / 12.6) - ALTO - 0.5) / 5)), // la frase crece todo lo que deje la pantalla
+        alto = ALTO + 5 * s + 0.5, u = Math.min(W / 12.6, libre / alto); frase.scale.setScalar(s);
+      cuadro.u = u; cuadro.cx = 0; cuadro.cy = (ALTO + 5 * s + bot / u - 0.5) / 2 + (arriba - abajo) / 2 / u; cuadro.dist = H / u / (2 * tanV) + E.D; fraseX = -E.W / 2 + 2.56 * s; }
     for (const t of [rt, b1, b2]) t?.dispose(); const w = Math.round(W * dpr), h = Math.round(H * dpr);
     rt = mkRT(w, h, 4); b1 = mkRT(Math.ceil(w / 4), Math.ceil(h / 4), 0); b2 = b1.clone();
   }
@@ -228,20 +244,21 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
   const Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), P1 = new THREE.Vector3(), P2 = new THREE.Vector3(), P3 = new THREE.Color();
   function posar(b, t) {
     const s = b.actual(), en = b.entra < 1 ? 1 - sale(Math.max(0, b.entra)) : 0;
-    let z = s.z + b.flota * 0.42 + b.asoma * 0.62 + en * 5.5, y = s.y, x = s.x + mueble.position.x, g = Math.PI, rz = s.rz;
+    let z = s.z + b.flota * 0.42 + b.asoma * 0.62 + en * 5.5, y = s.y, x = s.x + mueble.position.x, g = s.g, rz = s.rz;
     if (b.vuelo < 1 && b.de) { const k = Math.sin(Math.PI * b.vuelo), h = Math.sin(Math.PI * seg(b.vuelo, 0.1, 0.9)); z += Math.min(1, k * 2.6) * 1.9 + h * (0.9 + (b.S * 97 % 1) * 1.6); y += h * 0.35 * (b.a.y > b.de.y ? 1 : -1); g -= h * 0.95; rz += Math.sin(TAU * b.vuelo) * 0.1 * Math.sign(b.de.x - b.a.x || 1); }
     y += en * 0.5; g -= en * 0.9;
-    P1.set(x, y, z); Q.setFromAxisAngle(Z, rz * (1 - b.flota * 0.9));
+    P1.set(x, y, z); Q.setFromAxisAngle(Z, rz * (1 - b.flota * 0.9)); if (s.rx) Q.multiply(Q2.setFromAxisAngle(X, s.rx * (1 - b.flota * 0.6)));
     if (b.p > 0) {
       const p = b.p, saca = sale(seg(p, 0, 0.34)), va = io(seg(p, 0.12, 0.72)), abre = suave(seg(p, 0.5, 1));
-      P1.z += saca * (b.w + 0.4 - b.flota * 0.42); P1.y += Math.sin(Math.PI * seg(p, 0.1, 0.8)) * 0.25;
+      P1.z += saca * ((b.deCara ? 0.9 : b.w + 0.4) - b.flota * 0.42); P1.y += Math.sin(Math.PI * seg(p, 0.1, 0.8)) * 0.25;
       P2.set(-b.w / 2 * (1 - abre), 0.02 * dLect(b), -dLect(b)).applyMatrix4(cam.matrixWorld);
       P1.lerp(P2, va); Q.slerp(cam.quaternion, va);
-      g = Math.PI - Math.PI / 2 * io(seg(p, 0.16, 0.62)) - Math.PI / 2 * abre;
+      g = s.g + (Math.PI / 2 - s.g) * io(seg(p, 0.16, 0.62)) - Math.PI / 2 * abre; // de lomo o de cara, acaba enseñando la portada y se abre
       b.abrir(Math.PI / 2 * suave(seg(p, 0.52, 1)));
       const N = 5; for (let i = 0; i < N; i++) b.hoja(i, seg(p, 0.62 + i * 0.045, 0.82 + i * 0.045));
     } else if (b.alfa > 0) { b.abrir(0); b.quitarHojas(); }
     if (b.hojasP) { b.hojasP.t += t / 0.62; const k = io(Math.min(1, b.hojasP.t)); b.hoja(0, b.hojasP.dir > 0 ? k : 1 - k); if (b.hojasP.t >= 1) { b.quitarHojas(); const f = b.hojasP.fin; b.hojasP = null; f(); } }
+    if (b.lazo) b.lazo.visible = !b.deCara || b.p > 0; // de cara, la cinta quedaría asomando por detrás
     Q2.setFromAxisAngle(Y, g); b.g.position.copy(P1); b.g.quaternion.copy(Q).multiply(Q2);
   }
 
@@ -259,11 +276,11 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     asegura(foco); return foco.d; }
   const asegura = b => { const f = b.a.f, v = desT / PASO; if (f < v - 0.1) baldas(f); else if (f > v + 1.1) baldas(f - 1); };
   const baldas = f => { desT = Math.min(tope(), Math.max(0, f * PASO)); onBaldas?.(N, desT / PASO); };
-  let tacto = null, arrastrado = false;
+  let tacto = null, arrastrado = false, pasaFrase = null, fraseT = 0, fraseX = 0, fraseD = 0; // la frase se pasa como una hoja: deslizando
   canvas.addEventListener('wheel', e => { if (activo || N < 3) return; e.preventDefault(); desT = Math.min(tope(), Math.max(0, desT + e.deltaY * (e.deltaMode ? 0.2 : 0.008))); onBaldas?.(N, desT / PASO); }, { passive: false });
-  canvas.addEventListener('pointerdown', e => { arrastrado = false; if (e.pointerType === 'touch' && N > 2 && !activo) { tacto = { y: e.clientY, d: desT }; canvas.setPointerCapture(e.pointerId); } });
-  canvas.addEventListener('pointermove', e => { if (!tacto) return; const d = tacto.y - e.clientY; if (Math.abs(d) > 8) arrastrado = true; if (arrastrado) { desT = Math.min(tope(), Math.max(0, tacto.d + d / H * 2 * tanV * cuadro.dist)); onBaldas?.(N, desT / PASO); } });
-  for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, () => { tacto = null; });
+  canvas.addEventListener('pointerdown', e => { arrastrado = false; if (!activo && bajo(e) === 'frase') { pasaFrase = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); } else if (e.pointerType === 'touch' && N > 2 && !activo) { tacto = { y: e.clientY, d: desT }; canvas.setPointerCapture(e.pointerId); } });
+  canvas.addEventListener('pointermove', e => { if (pasaFrase) { const dx = e.clientX - pasaFrase.x; if (Math.abs(dx) > 10) arrastrado = true; fraseT = arrastrado ? dx / H * 2 * tanV * cuadro.dist * 0.6 : 0; return; } if (!tacto) return; const d = tacto.y - e.clientY; if (Math.abs(d) > 8) arrastrado = true; if (arrastrado) { desT = Math.min(tope(), Math.max(0, tacto.d + d / H * 2 * tanV * cuadro.dist)); onBaldas?.(N, desT / PASO); } });
+  for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, e => { tacto = null; if (pasaFrase) { const dx = e.clientX - pasaFrase.x; pasaFrase = null; fraseT = 0; if (t === 'pointerup' && Math.abs(dx) > 44) onDeslizar(dx < 0 ? 1 : -1); } });
 
   // ---------- bucle ----------
   let arrancada = false, t0 = null, T = 0, luz = 'manana', borde = 0, avisado = false, gob = 0, gobT = 0, nEnt = 0, tEnt = 0;
@@ -308,7 +325,8 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     for (let i = rotulos.length; i--;) { const q = rotulos[i]; q.m.material.opacity = sigue(q.m.material.opacity, q.t, q.t ? 5 : 12, dt); if (!q.t && q.m.material.opacity < 0.02) { mueble.remove(q.m); q.m.material.map.dispose(); q.m.material.dispose(); rotulos.splice(i, 1); } }
     for (const a of adornos) { const u = a.userData, lejos = Math.abs(a.position.y - u.t.y) > 0.5 || Math.abs(a.position.x - u.t.x) > 0.3; u.sx = sigue(u.sx, u.vis && !lejos ? 1 : 0, lejos ? 14 : 6, dt); if (lejos && u.sx < 0.04) a.position.copy(u.t); a.scale.setScalar(Math.max(0.001, u.sx)); a.visible = u.sx > 0.01; }
     if (fraseSig) { fraseK = sigue(fraseK, -0.05, 9, dt); if (fraseK < 0.02) { pintaFrase(fraseSig); fraseSig = null; } } else fraseK = sigue(fraseK, 1, 4, dt);
-    fmat.opacity = fraseK * sale(seg(entrada, 0.25, 0.8)); frase.position.y = (cuadro.ancha ? ALTO - 3.1 : ALTO + 56 / cuadro.u + 0.1 + (fraseAlto - 3) * 0.82) - des;
+    fraseD = calma ? 0 : sigue(fraseD, fraseT, pasaFrase ? 20 : 9, dt); frase.position.x = fraseX + fraseD;
+    fmat.opacity = fraseK * sale(seg(entrada, 0.25, 0.8)) * (1 - Math.min(0.75, Math.abs(fraseD) * 0.3)); frase.position.y = (cuadro.ancha ? ALTO - 3.1 : ALTO + 56 / cuadro.u + 0.1 + (fraseAlto - 3) * frase.scale.x) - des;
 
     const f = activo ? null : foco || sobre; let blur = 0;
     for (const b of LS) {
@@ -319,7 +337,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
       posar(b, dt); b.g.visible = b.p > 0 || b.vuelo < 1 || Math.abs(b.a.y - cy) < cuadro.dist * tanV + 1.6; blur = Math.max(blur, suave(seg(b.p, 0.26, 0.8)));
     }
     if (avisado !== (f?.d.id || false)) { avisado = f?.d.id || false; onFlotar(f ? f.d : null); }
-    if (f) { P1.set(0, f.h / 2 + 0.18, 0).applyMatrix4(f.g.matrixWorld).project(cam); api.etiqueta = { x: (P1.x + 1) / 2 * W, y: (1 - P1.y) / 2 * H }; }
+    if (f) { P1.set(0, f.h / 2 + 0.18, f.deCara ? f.w / 2 : 0).applyMatrix4(f.g.matrixWorld).project(cam); api.etiqueta = { x: (P1.x + 1) / 2 * W, y: (1 - P1.y) / 2 * H }; }
     P1.set(frase.position.x - 2.56 * frase.scale.x, frase.position.y + (3 - fraseAlto) * frase.scale.x - 0.12, 0).project(cam); api.pieFrase = { x: (P1.x + 1) / 2 * W, y: (1 - P1.y) / 2 * H, o: fmat.opacity * (1 - borde) };
     if (llegando && arrancada && crudo > 0 && crudo < 0.25) { nEnt++; tEnt += crudo; }
     const fin = yaEntro && arrancada && entrada >= 1 && LS.every(b => b.entra >= 1); if (fin && llegando) { llegando = false; medir(); if (nEnt > 20 && tEnt / nEnt > 0.021 && dprEntrada > 1) { dprEntrada = 1; recuerda(); } } // ya quietos: nitidez completa. Si ha ido justo, la próxima vez entra más ligero
@@ -361,6 +379,7 @@ export function crearEscena(canvas, { calma = false, portadaDe, onFlotar, onEleg
     etiqueta: null, pieFrase: null, entrado,
     enfoca(id) { const b = porId[id]; if (b) { asegura(b); foco = b; } },
     ordenar(grupos, ya) { colocar(grupos, ya); }, sincroniza, baldas,
+    portadas(si, f) { caras = si; if (f) puntos = f; }, deCara: id => !!porId[id]?.deCara,
     abrir(id) { if (activo) api.cerrar(); const b = porId[id]; if (b.px < 640) { const c = portadaDe(b.d, 640); if (c.width > 64) b.cambiarPortada(c); } asegura(b); activo = b; b.dir = 1; b.listo = false; b.asomaT = false; sobre = null; canvas.style.cursor = ''; },
     cerrar() { if (!activo) return; onCerrando(activo.d.id); if (activo.hojasP) { activo.hojasP = null; activo.quitarHojas(); } activo.dir = -1; foco = null; activo = null; },
     pasar(dir) { return new Promise(ok => { if (!activo || calma) return ok(); activo.hojasP = { t: 0, dir, fin: ok }; }); },

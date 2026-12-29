@@ -40,16 +40,13 @@
     <label class="oculto" for="q">Buscar en tu biblioteca</label>
     <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg>
     <input id="q" type="search" placeholder="Busca una frase, un tema o un libro" autocomplete="off">
+    <button id="cierraBusca" aria-label="Cerrar la búsqueda"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
     <div id="resultados" hidden></div>
   </div>
-  <div id="derecha">
-    <div class="grupo" id="luz" role="group" aria-label="Luz de la sala"><button data-v="manana">Mañana</button><button data-v="tarde">Tarde</button><button data-v="noche">Noche</button></div>
-    <button id="verLista" aria-pressed="false">Ver como lista</button>
-    <button id="nuevo">Añadir libro</button>
-  </div>
+  <button id="abreMenu" aria-label="Menú" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7h14M3 13h14"/></svg></button>
 </header>
 
-<div id="pieFrase"><button id="abrirFrase">Abrir el libro</button><button id="otraFrase">Otra frase</button><button id="empezar" hidden>Añadir un libro</button><button id="ejemplos" hidden>Ver la de ejemplo</button></div>
+<div id="pieFrase"><button id="abrirFrase" class="alFoco">Abrir el libro de esta frase</button><button id="otraFrase">Otra frase</button><span id="pista" aria-hidden="true" hidden>Desliza la frase para ver otra</span><button id="empezar" hidden>Añadir un libro</button><button id="ejemplos" hidden>Ver la de ejemplo</button></div>
 <div id="baldas" role="group" aria-label="Recorrer las baldas" hidden><button id="bSube" aria-label="Baldas de arriba"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 12.5l6-6 6 6"/></svg></button><button id="bBaja" aria-label="Baldas de abajo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7.5l6 6 6-6"/></svg></button></div>
 <div id="etiqueta" aria-hidden="true"></div>
 <p class="oculto" id="aviso" aria-live="polite"></p>
@@ -57,10 +54,16 @@
 <main id="lista" hidden></main>
 <article id="detalle" aria-labelledby="dTitulo" tabindex="-1" hidden></article>
 
-<nav id="orden" aria-label="Ordenar la biblioteca"><span id="ordenT">Ordenar por</span><div class="grupo" role="group" aria-labelledby="ordenT"></div></nav>
+<div id="orden" hidden><span id="ordenT">Ordenar por</span><div class="ops" role="group" aria-labelledby="ordenT"></div></div>
+<nav id="dock" aria-label="Acciones">
+  <button id="abreBusca"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg><span>Buscar</span></button>
+  <button id="nuevo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v13M3.5 10h13"/></svg>Añadir</button>
+  <button id="abreOrden" aria-expanded="false" aria-controls="orden"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h9M3 14.5h5"/></svg><span>Ordenar</span></button>
+</nav>
+<dialog id="menu" aria-labelledby="menuT"></dialog>
 
 <p id="muestra"></p>
-<p id="nota" aria-hidden="true"></p>
+<div id="nota" aria-hidden="true"></div>
 <dialog id="editor" aria-labelledby="edT"></dialog>
 
 <section id="lectura" role="dialog" aria-modal="false" aria-labelledby="tituloLibro" hidden>

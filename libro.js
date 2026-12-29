@@ -136,7 +136,7 @@ export class Libro {
     for (let i = 0; i < p.count; i++) { const t = 0.5 - p.getY(i), q = c.getPoint(t); p.setXYZ(i, p.getX(i), q.y + (t > 0.99 && 0 || 0), q.z); }
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, conYeso(new THREE.MeshStandardMaterial({ color: '#e02f2f', roughness: 0.45, side: THREE.DoubleSide }), this.uYeso));
-    m.castShadow = true; m.position.x = Math.min(0.04, this.th * 0.15); this.g.add(m); this.mats.push(m.material);
+    m.castShadow = true; m.position.x = Math.min(0.04, this.th * 0.15); this.g.add(m); this.mats.push(m.material); this.lazo = m;
   }
   // Hoja suelta. k: 0 en la derecha, 1 en la izquierda
   hoja(i, k) {

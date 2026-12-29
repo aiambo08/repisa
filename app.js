@@ -1,7 +1,7 @@
-import { MUESTRA, ORDENES, hace, fecha } from './datos.js';
+import { MUESTRA, RETIRADOS, ORDENES, hace, fecha } from './datos.js';
 import { portada, recorta } from './portadas.js';
 import { contraste, oscurece } from './colores.js';
-import { crearAlmacen, limpio, local, porque, ESTADOS } from './almacen.js';
+import { crearAlmacen, limpio, local, porque, semilla, ESTADOS } from './almacen.js';
 import { abrirEditor } from './editor.js';
 import { abrirTraer, crearCola } from './traer.js';
 import { crearNube } from './nube.js';
@@ -15,13 +15,20 @@ const calma = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let LIBROS = [], porId = {}, verEjemplos = false; const almacen = crearAlmacen(() => actualiza());
 const deMuestra = Object.fromEntries(MUESTRA.map(l => [l.id, Object.assign(l, { ejemplo: true })]));
 let propias = guarda.lee('frases', []); // frases escritas en los libros de ejemplo, en este navegador
+for (const id of new Set([...propias.map(f => f.libro), ...Object.keys(guarda.lee('portadas', {}))])) if (!deMuestra[id] && Object.hasOwn(RETIRADOS, id)) MUESTRA.push(deMuestra[id] = Object.assign(RETIRADOS[id](), { ejemplo: true }));
 for (const f of propias) deMuestra[f.libro]?.frases.push(f);
 const haEmpezado = () => almacen.libros.size > 0 || !!almacen.ajustes.empezada;
 const conEjemplos = () => !almacen.libros.size && (verEjemplos || !almacen.ajustes.empezada);
 const vacia = () => !LIBROS.length;
 let escena = null, orden = guarda.lee('orden', 'categoria'), abierto = null, pliego = 0, paginas = [], recuerdo = null, listaVista = false, pasando = false, balda = 0;
 if (!ORDENES[orden]) orden = 'categoria';
-let borraAviso = 0; const avisa = (t, visible) => { $('aviso').textContent = t; if (visible) { $('nota').textContent = t; $('nota').classList.add('si'); clearTimeout(borraAviso); borraAviso = setTimeout(() => $('nota').classList.remove('si'), 4500); } };
+let borraAviso = 0;
+// acciones: { 'Deshacer': función }. Con botones el aviso dura más y no se va mientras se usa.
+const avisa = (t, visible, acciones) => {
+  $('aviso').textContent = t; if (!visible) return; const n = $('nota'), hay = !!acciones; n.replaceChildren(Object.assign(document.createElement('span'), { textContent: t }));
+  for (const [k, f] of Object.entries(acciones || {})) n.append(Object.assign(document.createElement('button'), { textContent: k, onclick: () => { n.classList.remove('si'); n.inert = true; f(); } }));
+  n.toggleAttribute('aria-hidden', !hay); if (!hay) n.setAttribute('aria-hidden', 'true'); n.inert = !hay; n.classList.toggle('con', hay); n.classList.add('si');
+  const fin = () => { clearTimeout(borraAviso); borraAviso = setTimeout(() => { if (hay && n.matches(':hover,:focus-within')) return fin(); n.classList.remove('si'); n.inert = true; }, hay ? 9000 : 4500); }; fin(); };
 
 // ---------- páginas del libro ----------
 const enFicha = () => innerWidth < 700 || !escena || listaVista; // la ficha sustituye al libro 3D
@@ -133,12 +140,12 @@ const puestas = new Map(); let cargando = false, repasar = false, entrando = tru
 const hueco = () => new Promise(r => window.requestIdleCallback ? requestIdleCallback(r, { timeout: 160 }) : setTimeout(r, 30)); // con la estantería a la vista, de una en una y sin quitarle fotogramas
 async function cargaFotos() { // al llegar cada foto se actualizan sus tres sitios
   if (entrando && !listaVista) return; if (cargando) { repasar = true; return; } cargando = true;
-  do { repasar = false; const cola = LIBROS.filter(l => claveFoto(l) && !rotas.has(claveFoto(l)) && puestas.get(l.id) !== claveRecorte(l));
+  do { repasar = false; const cola = LIBROS.filter(l => claveFoto(l) && !rotas.has(claveFoto(l)) && puestas.get(l.id) !== claveRecorte(l)).sort((a, b) => !!escena?.deCara(b.id) - !!escena?.deCara(a.id)); // primero las que están a la vista
     await Promise.all([1, 2, 3, 4].map(async () => { for (let l; (l = cola.shift());) { await asegura(l); const v = porId[l.id]; if (!v || !originalDe(v)) continue; puestas.set(v.id, claveRecorte(v)); refrescaPortada(v); suelta(); if (!listaVista && !fichaAbierta) await hueco(); } }));
   } while (repasar); cargando = false;
 }
 const quitaPuesta = l => { if (sinFoto(l) && puestas.delete(l.id)) queueMicrotask(cargaFotos); };
-function refrescaPortada(l) { escena?.portada(l.id, dibuja(l, abierto === l.id ? 640 : 256)); if (!listaVista && !fichaAbierta) return; const u = urlPortada(l), m = document.querySelector(`#lista [data-id="${l.id}"] img`); if (m) m.src = u; if (abierto === l.id && fichaAbierta) { $('dPortada').src = u; } }
+function refrescaPortada(l) { escena?.portada(l.id, dibuja(l, abierto === l.id ? 640 : escena.deCara(l.id) ? 512 : 256)); if (!listaVista && !fichaAbierta) return; const u = urlPortada(l), m = document.querySelector(`#lista [data-id="${l.id}"] img`); if (m) m.src = u; if (abierto === l.id && fichaAbierta) { $('dPortada').src = u; } }
 const guardaLocal = (id, c) => { if (c) { subidas[id] = encoge(c, c.width, c.height, 900).toDataURL('image/jpeg', 0.82); lienzos['l:' + id] = c; } else { delete subidas[id]; delete lienzos['l:' + id]; } for (const m of [urls, recortes]) for (const k of [...m.keys()]) if (k.startsWith((m === urls ? 'fl:' : 'l:') + id + '|')) m.delete(k); return guarda.pon('portadas', subidas); };
 // ---------- ficha del libro (desde la lista) ----------
 const DIST = { mural: 'Mural', columna: 'Columna', una: 'Una a una' }, FOCO = { todo: 'Todo', frases: 'Frases', nota: 'Mi nota' };
@@ -190,7 +197,7 @@ function abrirFicha(id, frase, quieta) {
   d.innerHTML = `<div class="marco"><aside><button id="volver"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4L6.5 10l6 6"/></svg>${listaVista ? 'Volver a la lista' : 'Volver a la estantería'}</button>
     <img id="dPortada" src="${urlPortada(l)}" alt="Portada de ${esc(l.titulo)}"><div class="datosLibro"><h2 id="dTitulo">${esc(l.titulo)}</h2><p>${esc(l.autor)}</p><dl class="datos">${datos(l)}</dl>
     <div class="cambio">${l.ejemplo ? '<button id="adopta">Añadir a mi biblioteca</button>' : `${l.estado === 'quiero' ? '<button id="empieza">Empezar a leer</button>' : l.estado === 'leyendo' ? '<button id="termina">Lo he terminado</button>' : ''}<button id="editaLibro">Editar libro</button>`}<button id="cambiaPortada">Cambiar portada</button></div></div></aside>
-    <div class="cuerpo"><div class="ajustes">${grupo('gDist', 'Distribución', DIST, vista.dist)}${grupo('gFoco', 'Enfoque', FOCO, vista.foco)}<button id="paraTodos"${distinta() && !frase ? '' : ' hidden'}>Usar en todos los libros</button></div><div id="notas"></div>
+    <div class="cuerpo"><button id="organiza" class="boton" aria-expanded="false" aria-controls="ajustes">Organizar notas</button><div class="ajustes" id="ajustes">${grupo('gDist', 'Distribución', DIST, vista.dist)}${grupo('gFoco', 'Enfoque', FOCO, vista.foco)}<button id="paraTodos"${distinta() && !frase ? '' : ' hidden'}>Usar en todos los libros</button></div><div id="notas"></div>
     <div id="pasos" hidden><button id="pAntes" aria-label="Nota anterior"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4L6.5 10l6 6"/></svg></button><span id="nPaso"></span><button id="pDespues" aria-label="Nota siguiente"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4l6 6-6 6"/></svg></button></div>
     <button id="anadir">Añadir una frase</button><div id="hueco"></div></div></div>`;
   d.hidden = false; d.scrollTop = 0; pintaNotas(frase); $('notas').addEventListener('scroll', cuenta, { passive: true }); if (quieta) return; d.focus({ preventScroll: true }); viaja($('dPortada'), r);
@@ -203,7 +210,7 @@ function cerrarFicha() {
 }
 $('detalle').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const v = b.dataset.v, g = b.parentElement;
-  if (b.id === 'volver') cerrar();
+  if (b.id === 'volver') cerrar(); if (b.id === 'organiza') b.setAttribute('aria-expanded', $('ajustes').classList.toggle('si'));
   if (g.id === 'gDist' || g.id === 'gFoco') { const k = g.id === 'gDist' ? 'dist' : 'foco'; if (vista[k] === v || sinGuardar()) return; vista[k] = v; guardaVista(); pulsa(g, v); conFlip(() => pintaNotas()); }
   if (b.id === 'paraTodos') { ajusta({ vista: { ...vista }, vistas: {} }); b.hidden = true; avisa('Todos los libros se verán así. Puedes cambiar cada uno por separado.', true); }
   if ((b.id === 'empieza' || b.id === 'termina') && !sinGuardar()) { const l = porId[abierto], fin = b.id === 'termina'; b.disabled = true; almacen.guardarLibro({ ...almacen.libros.get(l.id), ...(fin ? { estado: 'leido', leido: hoy(), leyendo: 0 } : { estado: 'leyendo', leyendo: 0.001 }) }).then(() => avisa(fin ? `${l.titulo} pasa a tus libros leídos.` : `Ahora estás leyendo ${l.titulo}.`, true)).catch(x => { b.disabled = false; avisa(porque(x), true); }); }
@@ -245,18 +252,20 @@ async function edita(libro, base, soloPortada) {
   abrirEditor({ libro, base, soloPortada, almacen, originalDe,
     alEjemplo: (l, c) => { const cabe = guardaLocal(l.id, c); refrescaPortada(l); avisa(cabe ? 'Portada cambiada.' : 'La portada se ve ahora, pero no cabe en este navegador y se perderá al cerrar.', true); },
     aLienzo, categorias: [...almacen.libros.values()].map(l => l.cat), primero: !haEmpezado(), alImportar: trae,
-    alGuardar: async (l, foto, base) => {
+    alGuardar: async (l, foto, base, rapido) => {
       const antes = haEmpezado(); if (foto && l.portadaId) { lienzos[l.portadaId] = foto; rotas.delete(l.portadaId); }
       await almacen.guardarLibro(l); const otros = antes ? 0 : await conservaEjemplos(base?.id); cola.corre();
       const nuevo = !libro; if (nuevo && fichaAbierta) cerrarFicha(); actualiza();
-      if (nuevo) { avisa(`${l.titulo} ya está en tu biblioteca.${otros ? ` He conservado también ${otros === 1 ? 'otro libro' : 'otros ' + otros + ' libros'} donde habías escrito.` : ''}`, true); if (listaVista) document.querySelector(`#lista [data-id="${l.id}"]`)?.scrollIntoView({ block: 'center' }); else escena?.enfoca(l.id); } else { avisa('Cambios guardados.', true); if (fichaAbierta) refrescaFicha(); }
+      if (nuevo) { avisa(`${l.titulo} ya está en tu biblioteca.${otros ? ` He conservado también ${otros === 1 ? 'otro libro' : 'otros ' + otros + ' libros'} donde habías escrito.` : ''}`, true, rapido && { Editar: () => porId[l.id] && edita(porId[l.id]), Deshacer: () => almacen.borrarLibro(l.id).then(() => trasBorrar(l), x => avisa(porque(x), true)) }); if (listaVista) document.querySelector(`#lista [data-id="${l.id}"]`)?.scrollIntoView({ block: 'center' }); else escena?.enfoca(l.id); } else { avisa('Cambios guardados.', true); if (fichaAbierta) refrescaFicha(); }
     },
-    alBorrar: l => { puestas.delete(l.id); const q = { ...almacen.ajustes.vistas }, o = { ...almacen.ajustes.ordenNotas }; delete q[l.id]; delete o[l.id]; ajusta({ vistas: q, ordenNotas: o, empezada: true }); if (abierto) cerrar(); actualiza(); avisa(`${l.titulo} se ha borrado.`, true); $('nuevo').focus(); } });
+    alBorrar: trasBorrar });
+}
+function trasBorrar(l) { puestas.delete(l.id); const q = { ...almacen.ajustes.vistas }, o = { ...almacen.ajustes.ordenNotas }; delete q[l.id]; delete o[l.id]; ajusta({ vistas: q, ordenNotas: o, empezada: true }); if (abierto) cerrar(); actualiza(); avisa(`${l.titulo} ya no está en tu biblioteca.`, true); $('nuevo').focus({ focusVisible: false });
 }
 // Al empezar la biblioteca propia, lo escrito en los libros de ejemplo no se pierde
 async function conservaEjemplos(menos) {
   let otros = 0; for (const m of MUESTRA) { if (m.id === menos) continue; const fr = m.frases.filter(f => f.id); if (!fr.length && !subidas[m.id]) continue;
-    try { await asegura(m); const c = lienzos['l:' + m.id]; await almacen.guardarLibro({ ...m, id: 'm-' + m.id, motivo: m.id, frases: fr, apunte: '', estado: 'leido', leido: null, nota: 0, leyendo: 0, creado: Date.now(), portadaId: c ? await almacen.subirPortada(c) : '' }); otros++; } catch { } }
+    try { await asegura(m); const c = lienzos['l:' + m.id]; await almacen.guardarLibro({ ...m, id: 'm-' + m.id, motivo: m.motivo || m.id, frases: fr, apunte: '', estado: 'leido', leido: null, nota: 0, leyendo: 0, creado: Date.now(), portadaId: c ? await almacen.subirPortada(c) : '' }); otros++; } catch { } }
   await ajusta({ empezada: true }); return otros;
 }
 // ---------- traer de Goodreads ----------
@@ -293,7 +302,7 @@ const refrescaFicha = () => { const id = abierto, y = $('detalle').scrollTop; ab
 const marca = (t, q) => { const a = liso(t), i = q ? a.indexOf(q) : -1; return i < 0 || a.length !== t.length ? esc(t) : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length)); };
 let halladas = [];
 function buscar() {
-  const q = liso($('q').value.trim()), r = $('resultados'); r.hidden = false;
+  const q = liso($('q').value.trim()), r = $('resultados'); r.hidden = false; document.body.classList.add('buscar');
   if (!q) {
     halladas = []; escena?.filtrar(null); if (listaVista) pintaLista(); const n = {}; for (const l of LIBROS) for (const f of l.frases) if (f.tema) n[f.tema] = (n[f.tema] || 0) + 1;
     r.innerHTML = `<p>Tus temas</p><div class="temas">${Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([t]) => `<button data-q="${esc(t)}">${esc(t)}</button>`).join('')}</div>`; return;
@@ -306,45 +315,73 @@ function buscar() {
 $('q').addEventListener('input', buscar); $('q').addEventListener('focus', buscar);
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter' && halladas[0]) { $('q').blur(); abrir(halladas[0][0].id, halladas[0][1]); } });
 $('resultados').addEventListener('click', e => { const t = e.target.closest('[data-q]'), i = e.target.closest('[data-i]'); if (t) { $('q').value = t.dataset.q; $('q').focus(); buscar(); } if (i) abrir(halladas[i.dataset.i][0].id, halladas[i.dataset.i][1]); });
-document.addEventListener('pointerdown', e => { if (!e.target.closest('#buscador')) $('resultados').hidden = true; });
-const limpiar = () => { $('q').value = ''; halladas = []; $('resultados').hidden = true; $('q').blur(); escena?.filtrar(null); if (listaVista) pintaLista(); };
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#buscador')) { $('resultados').hidden = true; if (!$('q').value) document.body.classList.remove('buscar'); } if (!e.target.closest('#orden,#abreOrden')) verOrden(false); });
+const limpiar = () => { const dentro = document.activeElement?.closest('#buscador'); document.body.classList.remove('buscar'); $('q').value = ''; halladas = []; $('resultados').hidden = true; $('q').blur(); escena?.filtrar(null); if (listaVista) pintaLista(); if (dentro && !fichaAbierta) $('abreBusca').focus({ focusVisible: false }); };
+const abreBusca = () => { verOrden(false); document.body.classList.add('buscar'); $('q').focus(); }; $('abreBusca').onclick = abreBusca; $('cierraBusca').onclick = limpiar;
 
 // ---------- frase que vuelve ----------
+const dia = Math.floor(Date.now() / 864e5), deHoy = t => (dia * 7 + 6) % t.length;
 const todas = () => LIBROS.flatMap(l => l.frases.filter(f => f.texto.length > (l.ejemplo ? 25 : 3)).map(f => ({ l, f })));
-function recordar(sig) {
+const paraPared = () => { const t = todas(), a = t.filter(x => Date.now() - Date.parse(x.f.guardada) > 60 * 864e5); return a.length ? a : t; };
+function recordar(sig) { // sig: 1 la siguiente, -1 la anterior
   const seguir = recuerdo && !sig && porId[recuerdo.l.id]?.frases.find(f => claveNota(f) === claveNota(recuerdo.f));
   const pared = (antes, texto, obra, autor, id) => { const k = JSON.stringify([antes, texto, obra, id]); if (k !== enPared) { enPared = k; escena?.recordar({ antes, texto, obra, autor }, id); } };
   const lejos = almacen.modo === 'cargando';
-  const t0 = todas(), antiguas = t0.filter(x => Date.now() - Date.parse(x.f.guardada) > 60 * 864e5), t = antiguas.length ? antiguas : t0;
-  $('abrirFrase').hidden = !t.length; $('otraFrase').hidden = t.length < 2; $('empezar').hidden = $('ejemplos').hidden = !vacia() || lejos;
+  const t = paraPared();
+  $('abrirFrase').hidden = !t.length; $('otraFrase').hidden = t.length < 2; $('pista').hidden = t.length < 2 || guarda.lee('pista', false); $('empezar').hidden = $('ejemplos').hidden = !vacia() || lejos;
   if (!t.length) { recuerdo = null; return lejos ? pared('Buscando tus libros', 'La estantería se llena en cuanto lleguen.', '', '', null) : vacia() ? pared('Tu biblioteca está vacía', 'Aquí volverán las frases que no quieras olvidar.', 'Añade tu primer libro', '', null) : pared('Todavía no hay frases', 'Abre un libro y guarda la primera en su última página.', '', '', null); }
   if (seguir) recuerdo = { l: porId[recuerdo.l.id], f: seguir };
-  else { let i = recuerdo ? t.findIndex(x => x.f === recuerdo.f) : (Math.floor(Date.now() / 864e5) * 7 + 6) % t.length; if (sig) i += t.length > 11 ? 11 : 1; recuerdo = t[(i + t.length) % t.length]; }
+  else { let i = recuerdo ? t.findIndex(x => x.f === recuerdo.f) : deHoy(t); if (sig) i += sig * (t.length > 11 ? 11 : 1); recuerdo = t[(i + t.length) % t.length]; }
   const { l, f } = recuerdo, a = hace(f.guardada); pared(`${a[0].toUpperCase() + a.slice(1)} guardaste esto`, f.texto, l.titulo, l.autor, l.id); if (sig) avisa(`${a}: ${f.texto} ${l.titulo}`);
 }
 let enPared = '';
-$('otraFrase').onclick = () => recordar(true); $('abrirFrase').onclick = () => abrir(recuerdo.l.id, recuerdo.f);
+const pasaFrase = d => { if ($('otraFrase').hidden) return; guarda.pon('pista', true); recordar(d); }; $('otraFrase').onclick = () => recordar(1); $('abrirFrase').onclick = () => abrir(recuerdo.l.id, recuerdo.f);
 $('empezar').onclick = () => edita(); $('ejemplos').onclick = () => { verEjemplos = true; actualiza(); };
 
 // ---------- orden, luz y lista ----------
-const og = document.querySelector('#orden .grupo'); og.innerHTML = Object.entries(ORDENES).map(([k, o]) => `<button data-v="${k}">${o.nombre}</button>`).join('');
-const pulsa = (g, v) => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+const og = document.querySelector('#orden .ops'); og.innerHTML = Object.entries(ORDENES).map(([k, o]) => `<button data-v="${k}">${o.nombre}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg></button>`).join('');
+const pulsa = (g, v) => g?.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+function verOrden(si) { $('orden').hidden = !si; $('abreOrden').setAttribute('aria-expanded', si); }
+$('abreOrden').onclick = () => { const si = $('orden').hidden; verOrden(si); if (si) og.querySelector('[aria-pressed=true]')?.focus({ focusVisible: tab }); };
 function ordenar(k, ya) { orden = k; pulsa(og, k); guarda.pon('orden', k); escena?.ordenar(ORDENES[k].agrupa(LIBROS), ya); if (listaVista) pintaLista(); }
-og.onclick = e => { const v = e.target.dataset.v; if (v && v !== orden) ordenar(v); };
-function luz(v) { raiz.dataset.luz = v; pulsa($('luz'), v); escena?.luz(v); }
-$('luz').onclick = e => e.target.dataset.v && luz(e.target.dataset.v);
-const h = new Date().getHours(), luzHora = h >= 7 && h < 16 ? 'manana' : h >= 16 && h < 20 ? 'tarde' : 'noche';
+og.onclick = e => { const v = e.target.closest('button')?.dataset.v; if (!v) return; verOrden(false); $('abreOrden').focus({ focusVisible: false }); if (v !== orden) ordenar(v); };
+// La luz sigue la hora del día, salvo que se elija otra en el menú
+const LUZ = { auto: 'Según la hora', manana: 'Mañana', tarde: 'Tarde', noche: 'Noche' }; let luzPuesta = guarda.lee('luz', 'auto'); if (!Object.hasOwn(LUZ, luzPuesta)) luzPuesta = 'auto';
+const luzHora = () => { const h = new Date().getHours(); return h >= 7 && h < 16 ? 'manana' : h >= 16 && h < 20 ? 'tarde' : 'noche'; };
+function luz(v) { if (raiz.dataset.luz !== v) raiz.dataset.luz = v; escena?.luz(v); }
+const ponLuz = () => luz(luzPuesta === 'auto' ? luzHora() : luzPuesta); setInterval(() => { if (luzPuesta === 'auto' && raiz.dataset.luz !== luzHora()) ponLuz(); }, 3e5);
+// Un libro por balda enseña la portada: el de la frase de hoy, el que se está leyendo o uno de los mejores, y va cambiando cada día
+let caras = guarda.lee('caras', true) !== false, frHoy = ''; const puntos = l => { if (!porId[frHoy]) { const t = paraPared(); frHoy = t.length ? t[deHoy(t)].l.id : ''; }
+  return (l.id === frHoy ? 100 : 0) + (l.estado === 'leyendo' ? 50 : l.estado === 'leido' ? 0 : -50) + (l.nota || 0) * 3 + (semilla(l.id) + dia * 31) % 97 / 14; };
+
+// ---------- menú ----------
+function pintaMenu() {
+  const m = $('menu'), t = $('muestra').textContent;
+  m.innerHTML = `<header><h2 id="menuT" tabindex="-1">Menú</h2><button id="cierraMenu" aria-label="Cerrar"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button></header><div class="menuCuerpo">${t ? `<p class="ayuda">${esc(t)}</p>` : ''}
+    <section>${escena ? `<button class="boton" id="verLista">${listaVista ? 'Ver la estantería' : 'Ver como lista'}</button>` : ''}
+      <div class="ajuste"><span id="luzT">Luz</span><div class="grupo" id="luz" role="group" aria-labelledby="luzT">${Object.entries(LUZ).map(([k, n]) => `<button data-v="${k}" aria-pressed="${k === luzPuesta}">${n}</button>`).join('')}</div></div>
+      ${escena ? `<label class="marca"><input type="checkbox" id="verCaras"${caras ? ' checked' : ''}> Enseñar una portada en cada balda</label>` : ''}</section>
+    ${pieLista()}<p class="ayuda creditos">Los datos y las portadas de los libros vienen de <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>.</p></div>`;
+}
+const abreMenu = () => { verOrden(false); nube.prepara(); pintaMenu(); if (!$('menu').open) $('menu').showModal(); $('menuT').focus({ focusVisible: false }); }, cierraMenu = () => $('menu').open && $('menu').close();
+$('abreMenu').onclick = () => { if (!sinGuardar()) abreMenu(); };
+$('menu').onclick = e => {
+  if (e.target === $('menu')) return cierraMenu(); const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'cierraMenu') cierraMenu(); if (b.id === 'verLista') { cierraMenu(); lista(!listaVista); }
+  if (b.parentElement.id === 'luz') { luzPuesta = b.dataset.v; guarda.pon('luz', luzPuesta); pulsa($('luz'), luzPuesta); ponLuz(); }
+  if (b.id === 'guardaCopia') { cierraMenu(); exportar(); } if (b.id === 'traeGoodreads') { cierraMenu(); trae(); }
+  if (b.closest('#zonaNube') && b.id) tocaNube(b.id); };
+$('menu').onchange = e => { if (e.target.id === 'traeCopia' && e.target.files[0]) { cierraMenu(); importar(e.target.files[0]); e.target.value = ''; }
+  if (e.target.id === 'verCaras') { caras = e.target.checked; guarda.pon('caras', caras); escena.portadas(caras, puntos); ordenar(orden); } };
 function pintaLista(ids) {
-  $('lista').innerHTML = `<div>${$('muestra').textContent ? `<p class="ayuda" id="avisoLista">${$('muestra').textContent}</p>` : ''}${nube.hay && !nube.correo && !almacen.libros.size && !ids ? '<button class="boton" id="nIr">Ya tengo una biblioteca</button>' : ''}` + ORDENES[orden].agrupa(LIBROS).map(g => { const ls = g.libros.filter(l => !ids || ids.has(l.id)); return ls.length ? `<h2>${esc(g.nombre)}</h2>` + ls.map(l => `<button class="fila" data-id="${l.id}" ><img src="${urlPortada(l)}" alt="" width="76" height="110" loading="lazy"><span><b>${esc(l.titulo)}</b><span>${esc(l.autor)}</span></span><em>${esc(l.frases[0]?.texto || '')}</em></button>`).join('') : ''; }).join('') + (ids ? '' : pieLista()) + '</div>';
+  $('lista').innerHTML = `<div>${$('muestra').textContent ? `<p class="ayuda" id="avisoLista">${$('muestra').textContent}</p>` : ''}${nube.hay && !nube.correo && !almacen.libros.size && !ids ? '<button class="boton" id="nIr">Ya tengo una biblioteca</button>' : ''}` + ORDENES[orden].agrupa(LIBROS).map(g => { const ls = g.libros.filter(l => !ids || ids.has(l.id)); return ls.length ? `<h2>${esc(g.nombre)}</h2>` + ls.map(l => `<button class="fila" data-id="${l.id}" ><img src="${urlPortada(l)}" alt="" width="76" height="110" loading="lazy"><span><b>${esc(l.titulo)}</b><span>${esc(l.autor)}</span></span><em>${esc(l.frases[0]?.texto || '')}</em></button>`).join('') : ''; }).join('') + '</div>';
 }
 function pieLista() {
   const m = [...almacen.libros.values()], n = m.reduce((s, l) => s + l.frases.length, 0);
-  return `<footer class="pieLista">${vacia() ? '<p>Tu biblioteca está vacía. Añade un libro o recupera una copia.</p>' : ''}${nube.hay ? `<section id="zonaNube">${zonaNube()}</section>` : ''}<h2>Copia de seguridad</h2><p>${m.length ? `Guarda en un archivo ${m.length === 1 ? 'tu libro' : `tus ${m.length} libros`}, ${n === 1 ? 'su frase' : n ? `sus ${n} frases` : 'sus notas'} y las portadas que hayas subido.` : 'Cuando tengas libros podrás guardarlos en un archivo. Si ya tienes una copia, recupérala aquí.'}</p><div class="cambio">${m.length ? '<button class="boton" id="guardaCopia">Guardar una copia</button>' : ''}<label class="boton">Recuperar una copia<input id="traeCopia" class="oculto" type="file" accept=".json,application/json"></label><button class="boton" id="traeGoodreads">Traer de Goodreads</button></div></footer>`;
+  return `${nube.hay ? `<section id="zonaNube">${zonaNube()}</section>` : ''}<section><h2>Copia de seguridad</h2><p>${m.length ? `Guarda en un archivo ${m.length === 1 ? 'tu libro' : `tus ${m.length} libros`}, ${n === 1 ? 'su frase' : n ? `sus ${n} frases` : 'sus notas'} y las portadas que hayas subido.` : 'Cuando tengas libros podrás guardarlos en un archivo. Si ya tienes una copia, recupérala aquí.'}</p><div class="cambio">${m.length ? '<button class="boton" id="guardaCopia">Guardar una copia</button>' : ''}<label class="boton">Recuperar una copia<input id="traeCopia" class="oculto" type="file" accept=".json,application/json"></label><button class="boton" id="traeGoodreads">Traer de Goodreads</button></div></section>`;
 }
-function lista(si) { if (fichaAbierta) cerrarFicha(); listaVista = si; $('lista').hidden = !si; document.body.classList.toggle('conLista', si); $('verLista').textContent = si ? 'Ver la estantería' : 'Ver como lista'; $('verLista').setAttribute('aria-pressed', si); $('pieFrase').hidden = si; if (si) { nube.prepara(); pintaLista(); } }
-$('verLista').onclick = () => { if (escena && !sinGuardar()) lista(!listaVista); };
-$('lista').onclick = e => { const b = e.target.closest('[data-id]'); if (b) abrir(b.dataset.id); if (e.target.id === 'guardaCopia') exportar(); if (e.target.id === 'traeGoodreads') trae(); if (e.target.id === 'nIr') { $('zonaNube').scrollIntoView({ block: 'center' }); $('nEntra')?.focus({ preventScroll: true }); } if (e.target.closest('#zonaNube') && e.target.id) tocaNube(e.target.id); };
-$('lista').onchange = e => { if (e.target.id === 'traeCopia' && e.target.files[0]) { importar(e.target.files[0]); e.target.value = ''; } };
+function lista(si) { if (fichaAbierta) cerrarFicha(); listaVista = si; $('lista').hidden = !si; document.body.classList.toggle('conLista', si); $('pieFrase').hidden = si; if (si) pintaLista(); }
+$('lista').onclick = e => { const b = e.target.closest('[data-id]'); if (b) abrir(b.dataset.id); if (e.target.id === 'nIr') { abreMenu(); $('nEntra')?.focus({ focusVisible: false }); } };
 
 // ---------- copia de seguridad ----------
 async function exportar() {
@@ -385,7 +422,7 @@ function actualiza() {
 }
 function estado() {
   const dias = almacen.ajustes.copia ? (Date.now() - Date.parse(almacen.ajustes.copia)) / 864e5 : 99, conNube = nube.hay && nube.correo, sinCopia = almacen.libros.size > 4 && dias > 30 && !conNube;
-  const t = almacen.modo === 'error' ? 'Este navegador no deja guardar datos. Prueba fuera del modo privado.' : almacen.modo === 'cargando' ? '' : cola.activa ? `Buscando portadas, ${Math.min(cola.hechas, cola.total)} de ${cola.total}` : cola.sinRed ? 'Faltan portadas. Seguiré buscándolas cuando haya conexión.' : conEjemplos() ? 'Libros de ejemplo. Añade el primero y la estantería será tuya.' : nube.fase === 'sin-permiso' ? 'La cuenta con la que has entrado no tiene permiso para sincronizar.' : nube.fase === 'otra' ? 'Has entrado con otra cuenta. Elige en la lista qué hacer con estos libros.' : sinCopia ? `Tus libros están solo en este navegador. ${nube.hay ? 'Entra con tu cuenta o guarda' : 'Guarda'} una copia desde la lista.` : '';
+  const t = almacen.modo === 'error' ? 'Este navegador no deja guardar datos. Prueba fuera del modo privado.' : almacen.modo === 'cargando' ? '' : cola.activa ? `Buscando portadas, ${Math.min(cola.hechas, cola.total)} de ${cola.total}` : cola.sinRed ? 'Faltan portadas. Seguiré buscándolas cuando haya conexión.' : conEjemplos() ? 'Libros de ejemplo. Añade el primero y la estantería será tuya.' : nube.fase === 'sin-permiso' ? 'La cuenta con la que has entrado no tiene permiso para sincronizar.' : nube.fase === 'otra' ? 'Has entrado con otra cuenta. Elige en el menú qué hacer con estos libros.' : sinCopia ? `Tus libros están solo en este navegador. ${nube.hay ? 'Entra con tu cuenta o guarda' : 'Guarda'} una copia desde el menú.` : '';
   if ($('muestra').textContent !== t) { $('muestra').textContent = t; const al = $('avisoLista'); if (al) al.textContent = t; if (almacen.modo === 'error') avisa(t, true); }
 }
 
@@ -393,12 +430,12 @@ function estado() {
 let tab = false; addEventListener('keydown', e => { tab = e.key === 'Tab'; }, true); addEventListener('pointerdown', () => { tab = false; }, true);
 $('sala').addEventListener('focus', () => { if (tab && escena && !abierto && !escena.focoId()) { const l = escena.mover(1, 0); if (l) avisa(`${l.titulo}, ${l.autor}`); } });
 addEventListener('keydown', e => {
-  if ($('editor').open) return; const escribe = /INPUT|TEXTAREA/.test(e.target.tagName);
-  if (e.key === 'Escape') { if (abierto) cerrar(); else limpiar(); return; }
+  if ($('editor').open || $('menu').open) return; const escribe = /INPUT|TEXTAREA/.test(e.target.tagName);
+  if (e.key === 'Escape') { if (!$('orden').hidden) { verOrden(false); $('abreOrden').focus(); } else if (abierto) cerrar(); else limpiar(); return; }
   if (escribe) return;
   if (fichaAbierta) { if (vista.dist === 'una' && !e.target.closest('.asa,.grupo')) { if (e.key === 'ArrowRight') irA(1); if (e.key === 'ArrowLeft') irA(-1); } return; }
   if (abierto) { if (e.key === 'ArrowRight') pasar(1); if (e.key === 'ArrowLeft') pasar(-1); return; }
-  if (e.key === '/') { e.preventDefault(); $('q').focus(); return; }
+  if (e.key === '/') { e.preventDefault(); abreBusca(); return; }
   if (e.target !== $('sala') || !escena) return;
   const d = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
   if (d) { e.preventDefault(); const l = escena.mover(...d); if (l) avisa(`${l.titulo}, ${l.autor}`); } else if (e.key === 'Enter' && escena.focoId()) abrir(escena.focoId());
@@ -418,11 +455,11 @@ try {
     onFlotar: l => { et.classList.toggle('si', !!l); if (l) { et.innerHTML = `<b>${esc(l.titulo)}</b>${esc(l.autor)}. ${l.frases.length} ${l.frases.length === 1 ? 'frase' : 'frases'}`; } },
     onElegir: id => id === null ? cerrar() : id === 'frase' ? recuerdo ? abrir(recuerdo.l.id, recuerdo.f) : vacia() && edita() : abrir(id),
     onAbierto: (id, r, solo) => { if (id !== abierto) return; encaja(r); if (!solo) { muestra(true); if (!document.activeElement?.closest('#lectura')) $('cerrar').focus({ preventScroll: true, focusVisible: false }); } },
-    onCerrando: alCerrar,
+    onCerrando: alCerrar, onDeslizar: pasaFrase,
   });
   const conFoto = LIBROS.filter(claveFoto); if (conFoto.length <= 24) await Promise.race([Promise.all(conFoto.map(asegura)), espera(900)]); // en bibliotecas pequeñas, las fotos ya entran puestas
   for (let i = 6; i < LIBROS.length; i += 6) { escena.sincroniza(LIBROS.slice(0, i)); await espera(0); } // a trozos: la página responde mientras se montan
-  enMarcha = true; escena.sincroniza(LIBROS); for (const l of LIBROS) if (originalDe(l)) puestas.set(l.id, claveRecorte(l)); luz(luzHora); ordenar(orden, true); recordar(); escena.tapada = () => listaVista || fichaAbierta; await escena.preparar(); document.body.classList.add('entrando'); escena.arrancar(); // sin gastar gráfica cuando no se ve
+  enMarcha = true; escena.portadas(caras, puntos); escena.sincroniza(LIBROS); for (const l of LIBROS) if (originalDe(l)) puestas.set(l.id, claveRecorte(l)); ponLuz(); ordenar(orden, true); recordar(); escena.tapada = () => listaVista || fichaAbierta; await escena.preparar(); document.body.classList.add('entrando'); escena.arrancar(); // sin gastar gráfica cuando no se ve
   Promise.race([escena.entrado, espera(9000)]).then(async () => { entrando = false; document.body.classList.remove('entrando'); await escena.preparaLectura().catch(() => { }); cargaFotos(); nube.arranca(); almacen.listo.then(() => cola.corre()); }); // lo demás, cuando los libros ya están en su sitio
   $('bSube').onclick = () => escena.baldas(Math.ceil(balda - 0.05) - 1); $('bBaja').onclick = () => escena.baldas(Math.floor(balda + 0.05) + 1); document.body.classList.add('listo');
   const pf = $('pieFrase').style;
@@ -430,5 +467,5 @@ try {
   sigueEtiquetas();
   window.repisa = { abrir, cerrar, ordenar, luz, pasar };
 } catch (err) { // sin WebGL: la biblioteca sigue siendo usable como lista
-  console.error(err); enMarcha = true; entrando = false; cargaFotos(); nube.arranca(); almacen.listo.then(() => cola.corre()); luz(luzHora); ordenar(orden, true); document.body.classList.add('listo'); lista(true); $('verLista').hidden = true;
+  console.error(err); enMarcha = true; entrando = false; cargaFotos(); nube.arranca(); almacen.listo.then(() => cola.corre()); ponLuz(); ordenar(orden, true); document.body.classList.add('listo'); lista(true);
 }
