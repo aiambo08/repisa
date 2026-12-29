@@ -15,7 +15,7 @@ const TINTAS = Object.fromEntries(MUESTRA.map(l => [l.color, l.tinta]));
 const hoy = () => { const h = new Date(); return [h.getFullYear(), h.getMonth() + 1, h.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
 const nuevoId = () => 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-export function abrirEditor({ libro, base, categorias, almacen, originalDe, aLienzo, alGuardar, alBorrar, alEjemplo, alImportar, primero, soloPortada }) {
+export function abrirEditor({ libro, base, categorias, almacen, originalDe, aLienzo, alGuardar, alBorrar, alEjemplo, alImportar, alEscanear, primero, soloPortada }) {
   const d = $('editor'), edita = !!libro, borr = !edita && !base ? local.lee('borradorLibro', null) : null;
   const v = { titulo: '', autor: '', cat: '', pags: '', estado: 'leido', leido: hoy(), nota: 0, va: '', apunte: '', color: '', tinta: '', letra: '', motivo: '', isbn: '', cover: 0, obra: '', ...(borr || {}) };
   const src = libro || base; if (src) Object.assign(v, { titulo: src.titulo, autor: src.autor, cat: src.cat, pags: src.pags, color: src.color, tinta: src.tinta, letra: src.letra, motivo: src.motivo || src.id, isbn: src.isbn || '' });
@@ -27,7 +27,7 @@ export function abrirEditor({ libro, base, categorias, almacen, originalDe, aLie
 
   d.innerHTML = `<form method="dialog" novalidate><header><h2 id="edT" tabindex="-1">${soloPortada ? 'Cambiar portada' : edita ? 'Editar libro' : 'Añadir un libro'}</h2>${edita || base ? '' : '<button type="button" id="edOtro">Buscar otro</button>'}<button type="button" id="edX" aria-label="Cerrar"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button></header>
   <section id="edBuscar"><label for="bq">Título, autor o ISBN</label><input id="bq" type="search" maxlength="160" autocomplete="off" enterkeyhint="search"><p class="ayuda" id="bEstado" role="status">Escribe unas palabras y toca tu libro para colocarlo en la estantería.</p>${primero ? '<p class="ayuda">Con tu primer libro, los de ejemplo desaparecen.</p>' : ''}<div class="grupo" id="bEstados" role="group" aria-label="Añadirlo como">${['leido', 'leyendo', 'quiero'].map(k => `<button type="button" data-como="${k}" aria-pressed="${k === 'leido'}">${ESTADOS[k]}</button>`).join('')}</div><div id="bRes"></div>
-    <div class="bPie"><button type="button" id="bMano">Añadirlo a mano</button><button type="button" id="bTraer">Traer mi biblioteca de Goodreads</button></div><p class="ayuda creditos">Datos y portadas de <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>.</p></section>
+    ${alEscanear ? '<div class="bEscanea"><p>¿Has subrayado algo en papel?</p><button type="button" id="bEscanea">Escanear subrayados</button></div>' : ''}<div class="bPie"><button type="button" id="bMano">Añadirlo a mano</button><button type="button" id="bTraer">Traer mi biblioteca de Goodreads</button></div><p class="ayuda creditos">Datos y portadas de <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>.</p></section>
   <div class="edCuerpo"><div class="edVista"><div class="edLibro"><canvas id="edLomo"></canvas><canvas id="edCara" role="img" aria-label="Vista previa de la cubierta"></canvas></div>
     <div id="edAjuste" hidden><p class="ayuda">Arrastra la foto para colocarla.</p><label for="eZoom">Tamaño</label><input id="eZoom" type="range" min="0" max="100" step="0.5"><div class="cambio"><button type="button" id="edLlena">Rellenar</button><button type="button" id="edEntera">Foto entera</button></div></div>
     <div id="edFotos"><div class="cambio"><label class="boton"><span id="edFotoT">Usar una foto</span><input id="eFoto" class="oculto" type="file" accept="image/*"></label><button type="button" id="edSinFoto">Quitar la foto</button></div>
@@ -130,6 +130,7 @@ export function abrirEditor({ libro, base, categorias, almacen, originalDe, aLie
     if (b.id === 'edX') return d.salir();
     if (b.dataset.r) return coloca(hallados[b.dataset.r]); if (b.dataset.como) { como = b.dataset.como; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return; }
     if (b.id === 'bMano') { if (!$('eTitulo').value) { $('eTitulo').value = catalogo.isbnDe($('bq').value) ? '' : $('bq').value.trim(); lee(); } return pasaA(false); }
+    if (b.id === 'bEscanea') { d.close(); return alEscanear(); }
     if (b.id === 'bTraer') { d.close(); return alImportar(); }
     if (b.id === 'edOtro') return pasaA(true);
     if (b.id === 'edBusca') return buscaPortada();

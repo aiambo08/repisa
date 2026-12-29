@@ -10,3 +10,4 @@ Una biblioteca personal en 3D para guardar los libros que lees y lo que te lleva
 - El 3D usa [three.js](https://threejs.org), incluido en `vendor` con su licencia MIT.
 - Los libros de ejemplo son clásicos en español de dominio público, con cubiertas dibujadas para esta web. Desaparecen al añadir el primer libro propio.
 - En cada balda hay como mucho un libro de cara. Cambia cada día y se puede quitar desde el menú.
+- Escanear subrayados (`escaner.js`, `pagina.js`, `lector.js`): aplana la foto de una página, encuentra lo subrayado a lápiz y lo pasa a texto. Todo ocurre en el dispositivo; las fotos no se envían ni se guardan. La lectura usa [Tesseract.js](https://github.com/naptha/tesseract.js), incluido en `vendor/tesseract` con su licencia Apache 2.0.

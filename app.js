@@ -34,12 +34,13 @@ const avisa = (t, visible, acciones) => {
 const enFicha = () => innerWidth < 700 || !escena || listaVista; // la ficha sustituye al libro 3D
 const cuerpo = t => { const n = t.length; return n < 40 ? '13cqw' : n < 70 ? '10.4cqw' : n < 110 ? '9cqw' : n < 180 ? '7.2cqw' : '5.6cqw'; };
 const num = n => String(n).replace('.', ',');
-const datos = l => l.estado === 'leyendo'
-  ? `<dt>Leyendo</dt><dd>página ${Math.round(l.pags * l.leyendo)} de ${l.pags}</dd><dt>Avance</dt><dd class="avance"><i style="transform:scaleX(${l.leyendo})"></i></dd>`
+const miPag = l => Math.max(l.leyendo > 0.001 ? 1 : 0, Math.round(l.pags * l.leyendo));
+const datos = (l, toca) => l.estado === 'leyendo'
+  ? `<dt>Leyendo</dt><dd>${toca && !l.ejemplo ? `<button id="miPagina" aria-label="Vas por la página ${miPag(l)} de ${l.pags}. Cambiar">página ${miPag(l)} de ${l.pags}</button>` : `página ${miPag(l)} de ${l.pags}`}</dd><dt>Avance</dt><dd class="avance"><i style="transform:scaleX(${l.leyendo})"></i></dd>`
   : `${l.estado === 'quiero' ? '<dt>Estado</dt><dd>Quiero leer</dd>' : l.estado === 'abandonado' ? `<dt>Estado</dt><dd>${l.leyendo ? `Abandonado en la página ${Math.round(l.pags * l.leyendo)}` : 'Abandonado'}</dd>` : ''}${l.leido ? `<dt>Leído</dt><dd>${fecha(l.leido)}</dd>` : ''}${l.nota ? `<dt>Valoración</dt><dd>${num(l.nota)} de 5</dd>` : ''}<dt>Páginas</dt><dd>${l.pags}</dd>`;
 const ficha = l => `<h2 id="tituloLibro">${esc(l.titulo)}</h2><p class="autor">${esc(l.autor)}</p><p class="apunte">${esc(l.apunte)}</p><dl class="datos">${datos(l)}</dl>`;
 const pagFrase = f => `<p class="frase" style="--t:${cuerpo(f.texto)}">${esc(f.texto)}</p><div class="pie"><span>${f.pag ? 'Página ' + esc(f.pag) + ', guardada ' : 'Guardada '}${hace(f.guardada)}</span>${f.tema ? `<button class="tema" data-tema="${esc(f.tema)}">${esc(f.tema)}</button>` : ''}</div>`;
-const formulario = () => { const b = guarda.lee('borrador.' + abierto, {}); return `<form id="nueva" novalidate><h3>Una frase que no quieras olvidar</h3><label class="larga">Frase<textarea id="nTexto" maxlength="600">${esc(b.texto || '')}</textarea></label><div class="dos"><label>Página<input id="nPag" inputmode="numeric" maxlength="6" value="${esc(b.pag || '')}"></label><label>Tema<input id="nTema" maxlength="30" value="${esc(b.tema || '')}"></label></div><p class="falta" id="falta" role="alert" hidden>Escribe la frase antes de guardarla.</p><button>Guardar frase</button></form>`; };
+const formulario = () => { const b = guarda.lee('borrador.' + abierto, {}); return `<form id="nueva" novalidate><h3>Una frase que no quieras olvidar</h3>${fichaAbierta ? '' : '<button type="button" id="escaneaLibro">Escanear subrayados</button>'}<label class="larga">Frase<textarea id="nTexto" maxlength="600">${esc(b.texto || '')}</textarea></label><div class="dos"><label>Página<input id="nPag" inputmode="numeric" maxlength="6" value="${esc(b.pag || '')}"></label><label>Tema<input id="nTema" maxlength="30" value="${esc(b.tema || '')}"></label></div><p class="falta" id="falta" role="alert" hidden>Escribe la frase antes de guardarla.</p><button>Guardar frase</button></form>`; };
 const arma = l => { const p = ['ficha', ...l.frases, 'form']; if (p.length % 2) p.splice(-1, 0, 'lamina'); return p; };
 const pinta = (el, p) => {
   const l = porId[abierto], d = document.createElement('div');
@@ -88,13 +89,14 @@ $('antes').onclick = () => pasar(-1); $('despues').onclick = () => pasar(1); $('
 $('verFicha').onclick = () => { const id = abierto; cerrar(); $('lectura').hidden = true; $('izq').replaceChildren(); $('der').replaceChildren(); abrirFicha(id); };
 for (const caja of [$('lectura'), $('detalle')]) {
 caja.addEventListener('click', e => {
+  if (e.target.closest('#escaneaLibro')) return escanea(porId[abierto]);
   const t = e.target.closest('[data-tema]');
   if (t) { cerrar(); $('q').value = t.dataset.tema; buscar(); }
 });
 caja.addEventListener('input', () => { if ($('nTexto')) $('falta').hidden = true, guarda.pon('borrador.' + abierto, { texto: $('nTexto').value, pag: $('nPag').value, tema: $('nTema').value }); });
 caja.addEventListener('submit', async e => {
   e.preventDefault(); if (e.target.id !== 'nueva' || sinGuardar()) return; const texto = $('nTexto').value.trim(); if (!texto) { $('falta').textContent = 'Escribe la frase antes de guardarla.'; $('falta').hidden = false; return $('nTexto').focus(); }
-  const l = porId[abierto], f = { id: 'f' + Date.now().toString(36), texto, pag: $('nPag').value.trim(), tema: $('nTema').value.trim(), guardada: hoy() }, boton = e.target.querySelector('button'); boton.disabled = true; pendiente = true;
+  const l = porId[abierto], f = { id: 'f' + Date.now().toString(36), texto, pag: $('nPag').value.trim(), tema: $('nTema').value.trim(), guardada: hoy() }, boton = e.target.querySelector('button:not([type=button])'); boton.disabled = true; pendiente = true;
   try { await guardaFrases(l, [...l.frases, f]); } catch (x) { $('falta').textContent = porque(x); $('falta').hidden = false; return; } finally { boton.disabled = false; pendiente = false; }
   guarda.pon('borrador.' + l.id, {}); if (abierto !== l.id) return; avisa('Frase guardada.');
   if (fichaAbierta) { $('hueco').replaceChildren(); $('anadir').hidden = false; $('anadir').focus(); return conFlip(() => pintaNotas(f)); }
@@ -195,11 +197,11 @@ function abrirFicha(id, frase, quieta) {
   abierto = id; fichaAbierta = true; document.body.classList.add('ficha'); $('resultados').hidden = true; $('etiqueta').classList.remove('si'); Object.assign(vista, buena(suya(id) || general())); if (frase) vista.dist = 'una'; // quien viene de buscar una frase la ve en grande
   const [fondo, tinta] = tonos(l); d.style.setProperty('--c', fondo); d.style.setProperty('--ct', tinta);
   d.innerHTML = `<div class="marco"><aside><button id="volver"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4L6.5 10l6 6"/></svg>${listaVista ? 'Volver a la lista' : 'Volver a la estantería'}</button>
-    <img id="dPortada" src="${urlPortada(l)}" alt="Portada de ${esc(l.titulo)}"><div class="datosLibro"><h2 id="dTitulo">${esc(l.titulo)}</h2><p>${esc(l.autor)}</p><dl class="datos">${datos(l)}</dl>
+    <img id="dPortada" src="${urlPortada(l)}" alt="Portada de ${esc(l.titulo)}"><div class="datosLibro"><h2 id="dTitulo">${esc(l.titulo)}</h2><p>${esc(l.autor)}</p><dl class="datos">${datos(l, true)}</dl>
     <div class="cambio">${l.ejemplo ? '<button id="adopta">Añadir a mi biblioteca</button>' : `${l.estado === 'quiero' ? '<button id="empieza">Empezar a leer</button>' : l.estado === 'leyendo' ? '<button id="termina">Lo he terminado</button>' : ''}<button id="editaLibro">Editar libro</button>`}<button id="cambiaPortada">Cambiar portada</button></div></div></aside>
     <div class="cuerpo"><button id="organiza" class="boton" aria-expanded="false" aria-controls="ajustes">Organizar notas</button><div class="ajustes" id="ajustes">${grupo('gDist', 'Distribución', DIST, vista.dist)}${grupo('gFoco', 'Enfoque', FOCO, vista.foco)}<button id="paraTodos"${distinta() && !frase ? '' : ' hidden'}>Usar en todos los libros</button></div><div id="notas"></div>
     <div id="pasos" hidden><button id="pAntes" aria-label="Nota anterior"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4L6.5 10l6 6"/></svg></button><span id="nPaso"></span><button id="pDespues" aria-label="Nota siguiente"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4l6 6-6 6"/></svg></button></div>
-    <button id="anadir">Añadir una frase</button><div id="hueco"></div></div></div>`;
+    <div class="meter"><button id="escanea" class="boton">Escanear subrayados</button><button id="anadir">Escribir una frase</button></div><div id="hueco"></div></div></div>`;
   d.hidden = false; d.scrollTop = 0; pintaNotas(frase); $('notas').addEventListener('scroll', cuenta, { passive: true }); if (quieta) return; d.focus({ preventScroll: true }); viaja($('dPortada'), r);
   if (!calma) { d.animate([{ backgroundColor: 'transparent' }, {}], { duration: 260 }); document.querySelectorAll('.nota,.ajustes,.datosLibro').forEach((e, i) => e.animate([{ transform: 'translateY(22px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 480, delay: 90 + Math.min(i, 7) * 45, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' })); }
   avisa(`${l.titulo}, de ${l.autor}.`);
@@ -216,6 +218,7 @@ $('detalle').addEventListener('click', e => {
   if ((b.id === 'empieza' || b.id === 'termina') && !sinGuardar()) { const l = porId[abierto], fin = b.id === 'termina'; b.disabled = true; almacen.guardarLibro({ ...almacen.libros.get(l.id), ...(fin ? { estado: 'leido', leido: hoy(), leyendo: 0 } : { estado: 'leyendo', leyendo: 0.001 }) }).then(() => avisa(fin ? `${l.titulo} pasa a tus libros leídos.` : `Ahora estás leyendo ${l.titulo}.`, true)).catch(x => { b.disabled = false; avisa(porque(x), true); }); }
   if (b.id === 'editaLibro' && !sinGuardar()) edita(porId[abierto]); if (b.id === 'adopta') edita(null, porId[abierto]);
   if (b.classList.contains('edita') && !sinGuardar()) { const k = b.closest('.nota').dataset.k; if (document.querySelector('.enSitio')) pintaNotas(); editaNota(document.querySelector(`.nota[data-k="${CSS.escape(k)}"]`)); }
+  if (b.id === 'escanea' && !sinGuardar()) escanea(porId[abierto]); if (b.id === 'miPagina' && !sinGuardar()) apuntaPagina(b);
   if (b.id === 'pAntes') irA(-1); if (b.id === 'pDespues') irA(1);
   if (b.id === 'anadir') { b.hidden = true; $('hueco').innerHTML = formulario(); $('nTexto').focus({ preventScroll: true }); $('hueco').scrollIntoView({ block: 'nearest', behavior: calma ? 'auto' : 'smooth' }); }
   if (b.id === 'cambiaPortada' && !sinGuardar()) edita(porId[abierto], null, true);
@@ -246,12 +249,31 @@ function editaNota(caja) {
   form.onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('no' in b.dataset) conFlip(() => pintaNotas()); if ('borrar' in b.dataset) { if (!b.dataset.seguro) { b.dataset.seguro = 1; b.textContent = 'Pulsa otra vez para borrar'; return; } manda(() => guardaFrases(l, l.frases.filter(x => x.id !== k))); } };
 }
 
+// ---------- subrayados y página ----------
+async function escanea(l) {
+  let m; try { m = await import('./escaner.js'); } catch { return avisa('No se ha podido abrir el escáner. Comprueba la conexión y vuelve a intentarlo.', true); }
+  const orden = { leyendo: 0, leido: 1, abandonado: 2, quiero: 3 }, libros = [...LIBROS].sort((a, b) => orden[a.estado] - orden[b.estado] || (b.leido || '').localeCompare(a.leido || '') || b.creado - a.creado);
+  m.abrirEscaner({ libro: l, libros, porque, alGuardar: async (id, nuevas) => {
+    const l = porId[id], antes = l.frases, va = l.leyendo, t = Date.now().toString(36), f = nuevas.map((x, i) => ({ id: `f${t}${i}`, texto: x.texto, pag: x.pag, tema: '', guardada: hoy() })), todas = [...antes, ...f]; if (todas.length > 400) throw { code: 'muchas' };
+    const lejos = Math.min(l.pags, Math.max(0, ...f.map(x => /^\d+$/.test(x.pag) ? +x.pag : 0))), avanza = !l.ejemplo && l.estado === 'leyendo' && lejos > miPag(l) ? lejos / l.pags : 0; // lo escaneado también dice por dónde se va
+    if (l.ejemplo) await guardaFrases(l, todas); else await almacen.guardarLibro({ ...almacen.libros.get(id), frases: todas, ...(avanza && { leyendo: avanza }) });
+    if (abierto === id && fichaAbierta) refrescaFicha(); else if (abierto === id) { paginas = arma(porId[id]); pliego = Math.min(pliego, paginas.length / 2 - 1); pintaPliego(); }
+    const ids = new Set(f.map(x => x.id)); avisa(`${f.length === 1 ? 'Una frase guardada' : f.length + ' frases guardadas'} en ${l.titulo}.${avanza ? ` Vas por la página ${lejos}.` : ''}`, true, { Deshacer: async () => { const q = porId[id]; if (!q) return; const quedan = q.frases.filter(x => !ids.has(x.id)); try { if (q.ejemplo) await guardaFrases(q, quedan); else await almacen.guardarLibro({ ...almacen.libros.get(id), frases: quedan, ...(avanza && q.estado === 'leyendo' && { leyendo: va }) }); if (abierto === id && fichaAbierta) refrescaFicha(); avisa('Deshecho.', true); } catch (x) { avisa(porque(x), true); } } });
+  } });
+}
+function apuntaPagina(b) {
+  const l = porId[abierto], c = document.createElement('input'); let hecho = false; Object.assign(c, { id: 'miPagina', inputMode: 'numeric', maxLength: 5, value: miPag(l) || '' }); c.setAttribute('aria-label', `Página por la que vas, de ${l.pags}`); b.replaceWith(c); c.focus(); c.select();
+  const fin = async guardar => { if (hecho) return; hecho = true; const n = Math.round(+c.value); if (!guardar || !c.value.trim() || !(n >= 0) || n === miPag(l) || porId[l.id] !== l) { if (abierto === l.id && fichaAbierta) refrescaFicha(); return; }
+    const v = Math.min(l.pags, n); try { await almacen.guardarLibro({ ...almacen.libros.get(l.id), leyendo: v ? v / l.pags : 0.001 }); if (abierto === l.id && fichaAbierta) refrescaFicha();
+      if (v === l.pags) avisa('Has llegado a la última página.', true, { 'Lo he terminado': () => almacen.guardarLibro({ ...almacen.libros.get(l.id), estado: 'leido', leido: hoy(), leyendo: 0 }).then(() => avisa(`${l.titulo} pasa a tus libros leídos.`, true), x => avisa(porque(x), true)) }); else avisa(`Vas por la página ${v} de ${l.pags}.`, true); } catch (x) { avisa(porque(x), true); if (abierto === l.id && fichaAbierta) refrescaFicha(); } };
+  c.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); fin(true); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fin(false); } }; c.onblur = () => fin(true);
+}
 // ---------- añadir y editar libros ----------
 async function edita(libro, base, soloPortada) {
   for (const l of [libro, base]) if (l) await asegura(l);
   abrirEditor({ libro, base, soloPortada, almacen, originalDe,
     alEjemplo: (l, c) => { const cabe = guardaLocal(l.id, c); refrescaPortada(l); avisa(cabe ? 'Portada cambiada.' : 'La portada se ve ahora, pero no cabe en este navegador y se perderá al cerrar.', true); },
-    aLienzo, categorias: [...almacen.libros.values()].map(l => l.cat), primero: !haEmpezado(), alImportar: trae,
+    aLienzo, categorias: [...almacen.libros.values()].map(l => l.cat), primero: !haEmpezado(), alImportar: trae, alEscanear: haEmpezado() && LIBROS.length ? () => escanea() : null,
     alGuardar: async (l, foto, base, rapido) => {
       const antes = haEmpezado(); if (foto && l.portadaId) { lienzos[l.portadaId] = foto; rotas.delete(l.portadaId); }
       await almacen.guardarLibro(l); const otros = antes ? 0 : await conservaEjemplos(base?.id); cola.corre();

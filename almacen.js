@@ -25,7 +25,7 @@ export function limpio(id, d) {
 }
 export const paraGuardar = ({ alto, ...l }) => JSON.parse(JSON.stringify(l));
 const lleno = e => e?.name === 'QuotaExceededError' || e?.code === 'quota_exceeded';
-export const porque = e => lleno(e) ? 'No queda espacio en este navegador. Borra algún libro o alguna portada y vuelve a intentarlo.' : e?.code === 'sin-almacen' ? 'Este navegador no deja guardar datos. Prueba fuera del modo privado.' : 'No se ha podido guardar. Vuelve a intentarlo en un momento.';
+export const porque = e => e?.code === 'muchas' ? 'Cada libro guarda hasta 400 frases. Quita alguna antes de añadir más.' : lleno(e) ? 'No queda espacio en este navegador. Borra algún libro o alguna portada y vuelve a intentarlo.' : e?.code === 'sin-almacen' ? 'Este navegador no deja guardar datos. Prueba fuera del modo privado.' : 'No se ha podido guardar. Vuelve a intentarlo en un momento.';
 
 export function crearAlmacen(alCambiar) {
   // modo: 'cargando' | 'propia' | 'error'
